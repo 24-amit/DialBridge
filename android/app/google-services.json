@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "384269588542",
+    "project_id": "dialbridge-app",
+    "storage_bucket": "dialbridge-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:384269588542:android:bf723dbb62bb46ce0bd96f",
+        "android_client_info": {
+          "package_name": "com.dialbridge.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "384269588542-ofhks9hmkcghane35f0biu08coohi083.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dialbridge.app",
+            "certificate_hash": "33764a9180aff10e00ad8f68a0c020c7987e8eaa"
+          }
+        },
+        {
+          "client_id": "384269588542-9ai1r7hjinkph79loguquihegpskh64l.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAT506FBua_PZxDnOl9Km4MWQSQ9mtJxEw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "384269588542-9ai1r7hjinkph79loguquihegpskh64l.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -5,10 +5,12 @@ import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebas
 import { getDatabase, ref } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const firebaseConfig = {
-    apiKey: "AIzaSyAoA3skXYt00nNcV1efQx6aHtZtAhZ5ZqI",
-    authDomain: "dialbridge-972c9.firebaseapp.com",
-    projectId: "dialbridge-972c9",
-    appId: "1:112453752302:web:180ceeb4b00997cfa7eaff"
+    apiKey: "AIzaSyAT506FBua_PZxDnOl9Km4MWQSQ9mtJxEw",
+    authDomain: "dialbridge-app.firebaseapp.com",
+    projectId: "dialbridge-app",
+    storageBucket: "dialbridge-app.firebasestorage.app",
+    messagingSenderId: "384269588542",
+    appId: "1:384269588542:android:bf723dbb62bb46ce0bd96f"
 };
 
 const app = initializeApp(firebaseConfig);
