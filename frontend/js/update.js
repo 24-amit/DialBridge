@@ -6,15 +6,17 @@ export async function checkForUpdates() {
 
         const response = await fetch("/version.json");
 
+        if (!response.ok) return;
+
         const data = await response.json();
 
-        if (data.version !== APP_VERSION) {
+        if (data.version && data.version !== APP_VERSION) {
 
             const update = confirm(
                 `New Version ${data.version} Available`
             );
 
-            if (update) {
+            if (update && data.apk) {
                 window.open(data.apk, "_system");
             }
         }

@@ -25,16 +25,21 @@ app.get("/", (req, res) => {
 
 const onlineUsers = new Map();
 
-const users = {};
-
 io.on("connection", (socket) => {
   console.log("User connected:", socket.id);
 
   socket.on("register", (phone) => {
+    if (!phone) return;
+    if (socket.data.phone && socket.data.phone !== phone) {
+      if (onlineUsers.get(socket.data.phone) === socket.id) {
+        onlineUsers.delete(socket.data.phone);
+      }
+    }
+    socket.data.phone = phone;
     onlineUsers.set(phone, socket.id);
   });
 
-  socket.on("call-user", ({ to, from }) => {
+  socket.on("call-user", ({ to, from } = {}) => {
     const receiver = onlineUsers.get(to);
 
     if (!receiver) {
@@ -45,59 +50,70 @@ io.on("connection", (socket) => {
     }
   });
 
-  socket.on("call-accepted", ({ to }) => {
+  socket.on("call-accepted", ({ to } = {}) => {
     const caller = onlineUsers.get(to);
-    io.to(caller).emit("call-accepted");
+    if (caller) {
+      io.to(caller).emit("call-accepted");
+    }
   });
 
-  socket.on("offer", ({ to, offer }) => {
+  socket.on("call-rejected", ({ to, from } = {}) => {
+    const caller = onlineUsers.get(to);
+    if (caller) {
+      io.to(caller).emit("call-rejected", { from });
+    }
+  });
+
+  socket.on("offer", ({ to, offer } = {}) => {
     const receiver = onlineUsers.get(to);
-    io.to(receiver).emit("offer", offer);
+    if (receiver) {
+      io.to(receiver).emit("offer", offer);
+    }
   });
 
-  socket.on("answer", ({ to, answer }) => {
+  socket.on("answer", ({ to, answer } = {}) => {
     const caller = onlineUsers.get(to);
-    io.to(caller).emit("answer", answer);
+    if (caller) {
+      io.to(caller).emit("answer", answer);
+    }
   });
 
-  socket.on("mute-state-changed", (data) => {
-    const targetSocket = users[data.to];
+  socket.on("mute-state-changed", (data = {}) => {
+    const targetSocket = onlineUsers.get(data.to);
 
     if (targetSocket) {
       io.to(targetSocket).emit("remote-mute-state", {
-        muted: data.muted,
+        muted: Boolean(data.muted),
       });
     }
   });
 
-  socket.on("ice-candidate", ({ to, candidate }) => {
+  socket.on("ice-candidate", ({ to, candidate } = {}) => {
     const receiver = onlineUsers.get(to);
-    io.to(receiver).emit("ice-candidate", candidate);
+    if (receiver) {
+      io.to(receiver).emit("ice-candidate", candidate);
+    }
   });
 
-  socket.on("end-call", ({ to, from }) => {
+  socket.on("end-call", ({ to, from } = {}) => {
     const receiver = onlineUsers.get(to);
     const caller = onlineUsers.get(from);
 
     if (receiver) io.to(receiver).emit("call-ended");
-    if (caller) io.to(caller).emit("call-ended");
-  });
-
-  socket.on("connect", () => {
-    console.log("Connected:", socket.id);
-    socket.emit("register", myNumber);
+    if (caller && caller !== receiver) io.to(caller).emit("call-ended");
   });
 
   socket.on("disconnect", () => {
     console.log("Disconnected:", socket.id);
-  });
-
-  socket.on("reconnect", () => {
-    console.log("Reconnected");
-    socket.emit("register", myNumber);
+    const phone = socket.data.phone;
+    if (phone && onlineUsers.get(phone) === socket.id) {
+      onlineUsers.delete(phone);
+    }
   });
 });
 
-server.listen(5000, () => {
-  console.log("Server running on port 5000");
+const PORT = process.env.PORT || 5000;
+
+server.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`);
 });

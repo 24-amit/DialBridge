@@ -14,6 +14,7 @@ import {
     localStream,
     currentCallUser,
     caller,
+    callStartTime,
     CALL_STATE,
     iceQueue,
     isRemoteSet,
@@ -29,37 +30,57 @@ import {
     resetUI
 } from "./ui.js";
 
+async function flushIceQueue(activePeer) {
+    const pending = [...iceQueue];
+    setIceQueue([]);
+
+    for (const candidate of pending) {
+        try {
+            await activePeer.addIceCandidate(candidate);
+        } catch (err) {
+            console.error("Failed to add queued ICE candidate:", err);
+        }
+    }
+}
+
 export async function startWebRTC(isCaller) {
     if (peer) cleanupCall();
 
     try {
-        setPeer(
-            new RTCPeerConnection({
-                iceServers: ICE_SERVERS
-            })
-        );
+        const pc = new RTCPeerConnection({
+            iceServers: ICE_SERVERS
+        });
+        setPeer(pc);
 
+        let stream;
         try {
-            setLocalStream(
-                await navigator.mediaDevices.getUserMedia({
-                    audio: true
-                })
-            );
-
-            if (!localStream) return;
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: true
+            });
         } catch (err) {
             alert("Microphone permission denied");
-            return;
+            cleanupCall();
+            return false;
         }
 
-        localStream.getTracks().forEach(track => {
-            peer.addTrack(track, localStream);
+        if (peer !== pc) {
+            stream.getTracks().forEach(t => t.stop());
+            return false;
+        }
+
+        setLocalStream(stream);
+
+        stream.getTracks().forEach(track => {
+            pc.addTrack(track, stream);
         });
 
-        peer.ontrack = async (event) => {
+        pc.ontrack = async (event) => {
+            if (peer !== pc) return;
+
             const audio = document.getElementById("remoteAudio");
+            if (!audio) return;
+
             audio.srcObject = event.streams[0];
-            // audio.play().catch(() => { });
             audio.volume = 1;
 
             try {
@@ -69,89 +90,114 @@ export async function startWebRTC(isCaller) {
             }
         };
 
-        peer.onicecandidate = (event) => {
-            if (event.candidate) {
+        pc.onicecandidate = (event) => {
+            if (peer !== pc) return;
+
+            const target = currentCallUser || caller;
+            if (event.candidate && socket && target) {
                 socket.emit("ice-candidate", {
-                    to: currentCallUser,
+                    to: target,
                     candidate: event.candidate
                 });
             }
         };
 
-        peer.onconnectionstatechange = () => {
-            if (peer.connectionState === "connected") {
-                setCallStartTime(Date.now());
-                startTimer();
+        pc.onconnectionstatechange = () => {
+            if (peer !== pc) return;
+
+            if (pc.connectionState === "connected") {
+                if (!callStartTime) {
+                    setCallStartTime(Date.now());
+                    startTimer();
+                }
             }
 
             if (
                 CALL_STATE !== "IDLE" &&
-                (peer.connectionState === "closed" ||
-                    peer.connectionState === "failed")
+                (pc.connectionState === "closed" ||
+                    pc.connectionState === "failed")
             ) {
                 cleanupCall();
                 stopTimer();
                 resetUI();
-
                 setCallState("IDLE");
             }
         };
 
         if (isCaller) {
-            const offer = await peer.createOffer();
-            await peer.setLocalDescription(offer);
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
 
-            socket.emit("offer", {
-                to: currentCallUser,
-                offer
-            });
+            const target = currentCallUser || caller;
+            if (socket && target) {
+                socket.emit("offer", {
+                    to: target,
+                    offer
+                });
+            }
         }
+
+        return true;
 
     } catch (err) {
         console.error("WebRTC error:", err);
+        cleanupCall();
+        return false;
     }
 }
 
 export async function handleOffer(offer) {
+    if (!peer) {
+        const started = await startWebRTC(false);
+        if (!started || !peer) return;
+    }
 
-    if (!peer) await startWebRTC(false);
-
-    await peer.setRemoteDescription(new RTCSessionDescription(offer));
+    const activePeer = peer;
+    await activePeer.setRemoteDescription(new RTCSessionDescription(offer));
     setIsRemoteSet(true);
 
-    iceQueue.forEach(c => peer.addIceCandidate(c));
-    setIceQueue([]);
+    await flushIceQueue(activePeer);
 
-    const answer = await peer.createAnswer();
-    await peer.setLocalDescription(answer);
+    const answer = await activePeer.createAnswer();
+    await activePeer.setLocalDescription(answer);
 
-    socket.emit("answer", {
-        to: currentCallUser,
-        answer
-    });
+    const target = currentCallUser || caller;
+    if (socket && target) {
+        socket.emit("answer", {
+            to: target,
+            answer
+        });
+    }
 }
 
 export async function handleAnswer(answer) {
-    await peer.setRemoteDescription(new RTCSessionDescription(answer));
+    if (!peer) return;
 
+    const activePeer = peer;
+    await activePeer.setRemoteDescription(new RTCSessionDescription(answer));
     setIsRemoteSet(true);
 
-    iceQueue.forEach(c => peer.addIceCandidate(c));
-    setIceQueue([]);
+    await flushIceQueue(activePeer);
 }
 
 export function cleanupCall() {
     if (peer) {
-        peer.close();
+        const oldPeer = peer;
         setPeer(null);
+        oldPeer.onicecandidate = null;
+        oldPeer.ontrack = null;
+        oldPeer.onconnectionstatechange = null;
+        oldPeer.close();
     }
 
     if (localStream) {
         localStream.getTracks().forEach(t => t.stop());
+        setLocalStream(null);
     }
 
     setIsRemoteSet(false);
     setIceQueue([]);
+    setCallStartTime(null);
 
     const audio = document.getElementById("remoteAudio");
 
@@ -165,11 +211,14 @@ export function cleanupCall() {
 
     setIsMuted(false);
     const muteBtn = document.getElementById("muteBtn");
+    const muteSvg = muteBtn?.querySelector("svg");
     const remoteIndicator = document.getElementById("remoteMuteIndicator");
 
     if (muteBtn) {
         muteBtn.style.background = "";
-        document.querySelector("#muteBtn svg").style.color = "var(--color-text-muted)";
+    }
+    if (muteSvg) {
+        muteSvg.style.color = "var(--color-text-muted)";
     }
 
     if (remoteIndicator) {

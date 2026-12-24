@@ -16,7 +16,10 @@ import {
     setIsSpeakerOn
 } from "./state.js";
 
-import { cleanupCall } from "./webrtc.js";
+import {
+    cleanupCall,
+    startWebRTC
+} from "./webrtc.js";
 import { stopTimer } from "./timer.js";
 
 import {
@@ -41,11 +44,24 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 window.makeCall = async () => {
-    if (number.length !== 10) {
+    if (CALL_STATE !== "IDLE") return;
+
+    if (!/^\d{10}$/.test(number)) {
         alert("Enter valid 10-digit number");
         return;
     }
+
+    if (!socket) {
+        alert("Not connected to server");
+        return;
+    }
+
     const target = "+91" + number;
+
+    if (target === myNumber) {
+        alert("You cannot call your own number");
+        return;
+    }
 
     try {
         const statusSnap = await get(ref(rtdb, "status/" + target));
@@ -61,13 +77,12 @@ window.makeCall = async () => {
             return;
         }
 
-        setCallStartTime(Date.now());
+        setCallStartTime(null);
         setCurrentCallUser(target);
-
         setCallState("CALLING");
 
         socket.emit("call-user", {
-            to: currentCallUser,
+            to: target,
             from: myNumber
         });
 
@@ -75,63 +90,101 @@ window.makeCall = async () => {
 
     } catch (err) {
         console.error(err);
+        setCurrentCallUser(null);
+        setCallState("IDLE");
         alert("Error checking user");
     }
 };
 
 window.acceptCall = async () => {
+    if (!caller) return;
+
+    const incomingCaller = caller;
     setCallState("IN_CALL");
-
-    setCurrentCallUser(caller);
-
-    socket.emit("call-accepted", {
-        to: currentCallUser,
-        from: myNumber
-    });
+    setCallStartTime(null);
+    setCurrentCallUser(incomingCaller);
 
     document.getElementById('incoming').style.display = 'none';
-
     showCallScreen("Connecting...");
-    await startWebRTC(false);
+
+    const started = await startWebRTC(false);
+
+    if (!started) {
+        if (socket) {
+            socket.emit("end-call", {
+                to: incomingCaller,
+                from: myNumber
+            });
+        }
+        setCallState("IDLE");
+        stopTimer();
+        resetUI();
+        return;
+    }
+
+    if (socket) {
+        socket.emit("call-accepted", {
+            to: incomingCaller,
+            from: myNumber
+        });
+    }
 
     const audio = document.getElementById("remoteAudio");
 
-    try {
-        await audio.play();
-    } catch (e) {
-        console.log(e);
+    if (audio) {
+        try {
+            await audio.play();
+        } catch (e) {
+            console.log(e);
+        }
     }
 };
 
 window.rejectCall = () => {
-    socket.emit("call-rejected", {
-        to: caller,
-        from: myNumber
-    });
+    if (socket && caller) {
+        socket.emit("call-rejected", {
+            to: caller,
+            from: myNumber
+        });
+    }
 
     document.getElementById('incoming').style.display = 'none';
+    setCurrentCallUser(null);
     setCallState("IDLE");
 };
 
 window.endCall = async () => {
     if (CALL_STATE === "IDLE") return;
 
-    setCallState("IDLE");
-
-    socket.emit("end-call", { to: currentCallUser, from: myNumber });
-
+    const targetUser = currentCallUser || caller;
     const duration = callStartTime ? Math.floor((Date.now() - callStartTime) / 1000) : 0;
 
-    if (currentCallUser) {
-        await saveCallLog(myNumber, currentCallUser, duration);
+    setCallState("IDLE");
+
+    if (socket && targetUser) {
+        socket.emit("end-call", { to: targetUser, from: myNumber });
     }
 
     cleanupCall();
     stopTimer();
-    document.getElementById('status').innerText = "Call Ended";
+
+    const statusEl = document.getElementById('status');
+    if (statusEl) {
+        statusEl.innerText = "Call Ended";
+    }
+
+    if (targetUser) {
+        try {
+            await saveCallLog(myNumber, targetUser, duration);
+        } catch (err) {
+            console.error("Failed to save call log:", err);
+        }
+    }
 
     setTimeout(() => {
-        resetUI();
+        if (CALL_STATE === "IDLE") {
+            resetUI();
+        }
     }, 200);
 };
 
@@ -142,23 +195,27 @@ window.toggleMute = () => {
 
     if (!audioTrack) return;
 
-    setIsMuted(!isMuted);
-    audioTrack.enabled = !isMuted;
-    const muteBtn = document.getElementById("muteBtn");
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    audioTrack.enabled = !nextMuted;
 
-    if (isMuted) {
-        muteBtn.style.background = "#ef4444";
-        document.querySelector("#muteBtn svg").style.color = "white";
-    } else {
-        muteBtn.style.background = "";
-        document.querySelector("#muteBtn svg").style.color = "var(--color-text-muted)";
+    const muteBtn = document.getElementById("muteBtn");
+    const muteSvg = muteBtn?.querySelector("svg");
+
+    if (muteBtn) {
+        muteBtn.style.background = nextMuted ? "#ef4444" : "";
+    }
+    if (muteSvg) {
+        muteSvg.style.color = nextMuted ? "white" : "var(--color-text-muted)";
     }
 
     // SEND MUTE STATE
-    socket.emit("mute-state-changed", {
-        to: currentCallUser,
-        muted: isMuted
-    });
+    if (socket && currentCallUser) {
+        socket.emit("mute-state-changed", {
+            to: currentCallUser,
+            muted: nextMuted
+        });
+    }
 };
 
 window.toggleSpeaker = async () => {
@@ -166,11 +223,12 @@ window.toggleSpeaker = async () => {
 
     if (!audio) return;
 
-    setIsSpeakerOn(!isSpeakerOn);
+    const nextSpeaker = !isSpeakerOn;
+    setIsSpeakerOn(nextSpeaker);
 
     try {
         if (typeof audio.setSinkId === "function") {
-            if (isSpeakerOn) {
+            if (nextSpeaker) {
                 await audio.setSinkId("default");
             } else {
                 await audio.setSinkId("communications");
@@ -179,15 +237,16 @@ window.toggleSpeaker = async () => {
     } catch (err) {
         console.log("Speaker switch not supported:", err);
     }
-    const btn = document.getElementById("speakerBtn");
 
-    if (isSpeakerOn) {
-        btn.style.background = "#22c55e";
-        btn.querySelector("svg").style.color = "white";
-    } else {
-        btn.style.background = "";
-        btn.querySelector("svg").style.color = "var(--color-text-muted)";
-    };
+    const btn = document.getElementById("speakerBtn");
+    const btnSvg = btn?.querySelector("svg");
+
+    if (btn) {
+        btn.style.background = nextSpeaker ? "#22c55e" : "";
+    }
+    if (btnSvg) {
+        btnSvg.style.color = nextSpeaker ? "white" : "var(--color-text-muted)";
+    }
 };
 
 export async function saveCallLog(caller, receiver, duration) {

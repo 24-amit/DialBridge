@@ -6,7 +6,6 @@ import {
     isRemoteSet,
     currentCallUser,
     myNumber,
-    callStartTime,
     setCallState,
     setCaller
 } from "./state.js";
@@ -20,17 +19,37 @@ import {
 
 import { stopTimer } from "./timer.js";
 import { resetUI, showCallScreen } from "./ui.js";
-import { saveCallLog } from "./call.js";
 import { formatPhone } from "./firebase.js";
+
+let resetTimeout = null;
+
+function clearResetTimeout() {
+    if (resetTimeout) {
+        clearTimeout(resetTimeout);
+        resetTimeout = null;
+    }
+}
+
+function scheduleReset(delay) {
+    clearResetTimeout();
+    resetTimeout = setTimeout(() => {
+        resetTimeout = null;
+        if (CALL_STATE === "IDLE") {
+            resetUI();
+        }
+    }, delay);
+}
 
 export function setupSocketEvents() {
 
     socket.on("incoming-call", (data) => {
+        if (!data?.from) return;
 
         if (CALL_STATE !== "IDLE") {
-            socket.emit("call-rejected", { to: data.from });
+            socket.emit("call-rejected", { to: data.from, from: myNumber });
             return;
         }
+        clearResetTimeout();
         setCallState("RINGING");
 
         setCaller(data.from);
@@ -39,26 +58,51 @@ export function setupSocketEvents() {
     });
 
     socket.on("call-ringing", () => {
+        clearResetTimeout();
         showCallScreen("Ringing...");
     });
 
     socket.on("call-accepted", async () => {
+        clearResetTimeout();
         setCallState("IN_CALL");
         showCallScreen("Connecting...");
-        await startWebRTC(true);
+        const started = await startWebRTC(true);
+        if (!started) {
+            if (currentCallUser) {
+                socket.emit("end-call", { to: currentCallUser, from: myNumber });
+            }
+            setCallState("IDLE");
+            cleanupCall();
+            stopTimer();
+            resetUI();
+        }
     });
 
     socket.on("call-rejected", () => {
-        document.getElementById('status').innerText = "Call Rejected";
-        setTimeout(resetUI, 500);
+        setCallState("IDLE");
+        cleanupCall();
+        stopTimer();
+        const statusEl = document.getElementById('status');
+        if (statusEl) {
+            statusEl.innerText = "Call Rejected";
+        }
+        scheduleReset(500);
     });
 
     socket.on("offer", async (offer) => {
-        await handleOffer(offer);
+        try {
+            await handleOffer(offer);
+        } catch (err) {
+            console.error("Error handling offer:", err);
+        }
     });
 
     socket.on("answer", async (answer) => {
-        await handleAnswer(answer);
+        try {
+            await handleAnswer(answer);
+        } catch (err) {
+            console.error("Error handling answer:", err);
+        }
     });
 
     socket.on("remote-mute-state", (data) => {
@@ -66,7 +110,7 @@ export function setupSocketEvents() {
 
         if (!indicator) return;
 
-        if (data.muted) {
+        if (data?.muted) {
             indicator.innerText = "Microphone muted";
             indicator.style.display = "block";
         } else {
@@ -75,48 +119,55 @@ export function setupSocketEvents() {
     });
 
     socket.on("ice-candidate", async (candidate) => {
-        const ice = new RTCIceCandidate(candidate);
+        if (!candidate) return;
 
-        if (isRemoteSet) {
-            await peer.addIceCandidate(ice);
-        } else {
-            iceQueue.push(ice);
+        try {
+            const ice = new RTCIceCandidate(candidate);
+
+            if (isRemoteSet && peer) {
+                await peer.addIceCandidate(ice);
+            } else {
+                iceQueue.push(ice);
+            }
+        } catch (err) {
+            console.error("Error adding ICE candidate:", err);
         }
     });
 
-    socket.on("call-ended", async () => {
+    socket.on("call-ended", () => {
         setCallState("IDLE");
-
         cleanupCall();
         stopTimer();
-        document.getElementById('status').innerText = "Call Ended";
-
-        const duration = callStartTime ? Math.floor((Date.now() - callStartTime) / 1000) : 0;
-
-        if (currentCallUser) {
-            await saveCallLog(currentCallUser, myNumber, duration);
+        const statusEl = document.getElementById('status');
+        if (statusEl) {
+            statusEl.innerText = "Call Ended";
         }
-
-        setTimeout(() => {
-            resetUI();
-        }, 200);
+        scheduleReset(200);
     });
 
     socket.on("user-offline", () => {
-        document.getElementById('status').innerText = "User is offline";
-        setTimeout(resetUI, 2000);
-    });
-
-    socket.on("reconnect", () => {
-        console.log("Reconnected");
-
-        socket.emit("register", myNumber);
-
-        if (CALL_STATE !== "IDLE") {
-            cleanupCall();
-            stopTimer();
-            resetUI();
-            setCallState("IDLE");
+        setCallState("IDLE");
+        cleanupCall();
+        stopTimer();
+        const statusEl = document.getElementById('status');
+        if (statusEl) {
+            statusEl.innerText = "User is offline";
         }
+        scheduleReset(2000);
     });
+
+    if (socket.io) {
+        socket.io.on("reconnect", () => {
+            console.log("Reconnected");
+
+            socket.emit("register", myNumber);
+
+            if (CALL_STATE !== "IDLE") {
+                setCallState("IDLE");
+                cleanupCall();
+                stopTimer();
+                resetUI();
+            }
+        });
+    }
 }

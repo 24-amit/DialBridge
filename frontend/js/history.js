@@ -7,7 +7,7 @@ import {
     onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-import { number, setNumber } from "./state.js";
+import { setNumber } from "./state.js";
 
 import { switchTab } from "./ui.js";
 
@@ -28,14 +28,15 @@ export async function loadCallHistory(userNumber) {
 
             historyHTML.push({
                 num: isOutgoing ? data.receiver : data.caller,
-                dur: data.duration,
+                dur: data.duration ?? 0,
                 type: isOutgoing ? "out" : "in",
-                ts: data.timestamp?.toDate()
+                ts: data.timestamp?.toDate() ?? null
             });
         });
-        historyHTML.sort((a, b) => b.ts - a.ts);
+        historyHTML.sort((a, b) => (b.ts?.getTime() ?? Date.now()) - (a.ts?.getTime() ?? Date.now()));
 
         const list = document.getElementById("historyList");
+        if (!list) return;
 
         if (!historyHTML.length) {
             list.innerHTML = `
@@ -49,14 +50,15 @@ export async function loadCallHistory(userNumber) {
             const formatted = item.ts
                 ? new Date(item.ts).toLocaleString()
                 : "Just now";
+            const safeNum = String(item.num || "").replace(/[^+\d]/g, "");
 
             return `
-    <div class="history-item" onclick="dialFromHistory('${item.num}')">
+    <div class="history-item" onclick="dialFromHistory('${safeNum}')">
         <div class="history-icon ${item.type}">
             ${item.type === "out" ? "↗" : "↙"}
         </div>
         <div class="history-info">
-            <div class="history-num">+91 ${formatPhone(item.num)}</div>
+            <div class="history-num">+91 ${formatPhone(safeNum)}</div>
             <div class="history-dur">
                 ${item.dur}s • ${formatted}
             </div>
@@ -68,12 +70,10 @@ export async function loadCallHistory(userNumber) {
 }
 
 export function dialFromHistory(num) {
-    setNumber(num.replace("+91", ""));
+    setNumber(String(num || "").replace(/^\+91\s?/, ""));
     updateDisplay();
 
     switchTab("dialpad");
-
-    document.querySelector("input[value='dialpad']").checked = true;
-};
+}
 
 window.dialFromHistory = dialFromHistory;

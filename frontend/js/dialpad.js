@@ -1,13 +1,16 @@
-import { number, setNumber } from "./state.js";
+import { number, setNumber, CALL_STATE } from "./state.js";
 
 const deleteBtn = document.getElementById("deleteBtn");
 let holdTimer = null;
 let isHolding = false;
+let keyboardEnabled = false;
 
 export function updateDisplay() {
     const text = document.getElementById('numberText');
     const cursor = document.getElementById('cursor');
     const bar = document.getElementById('number');
+    if (!text || !cursor || !bar) return;
+
     if (number) {
         text.innerText = "+91 " + number;
         cursor.style.display = 'inline-block';
@@ -34,17 +37,23 @@ window.removeNumber = () => {
 
 let backspaceStart = 0;
 export function enableDialpadKeyboard() {
+    if (keyboardEnabled) return;
+    keyboardEnabled = true;
+
     document.body.setAttribute("tabindex", "0");
 
     setTimeout(() => {
         focusDialpad();
     }, 300);
 
-    document.addEventListener("click", () => {
+    document.addEventListener("click", (e) => {
+        if (e.target.closest("input, textarea, select")) return;
         focusDialpad();
     });
 
     document.addEventListener("keydown", (e) => {
+        if (e.target.closest("input, textarea, select")) return;
+        if (CALL_STATE !== "IDLE") return;
         if (e.repeat && e.key !== "Backspace") return;
 
         if (/^[0-9]$/.test(e.key)) {
@@ -65,7 +74,7 @@ export function enableDialpadKeyboard() {
         if (e.key === "Enter") {
             e.preventDefault();
 
-            if (number.length === 10) {
+            if (/^\d{10}$/.test(number)) {
                 makeCall();
             } else {
                 alert("Enter valid 10-digit number");
@@ -85,8 +94,10 @@ export function enableDialpadKeyboard() {
 
     document.addEventListener("keyup", (e) => {
         if (e.key !== "Backspace") return;
+        if (!backspaceStart) return;
 
         const holdDuration = Date.now() - backspaceStart;
+        backspaceStart = 0;
 
         if (holdDuration >= 500) {
             setNumber("");
@@ -99,26 +110,35 @@ export function focusDialpad() {
     document.body.focus();
 }
 
-deleteBtn.addEventListener("click", () => {
-    if (!isHolding) {
-        removeNumber();
-    }
-});
+if (deleteBtn) {
+    const cancelHold = () => {
+        clearTimeout(holdTimer);
+        holdTimer = null;
+    };
 
-// START HOLD
-deleteBtn.addEventListener("pointerdown", (e) => {
-    e.preventDefault();
+    deleteBtn.addEventListener("click", () => {
+        if (!isHolding) {
+            removeNumber();
+        }
+        isHolding = false;
+    });
 
-    isHolding = false;
+    // START HOLD
+    deleteBtn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
 
-    holdTimer = setTimeout(() => {
-        setNumber("");
-        updateDisplay();
-        isHolding = true;
-    }, 500);
-});
+        isHolding = false;
+        cancelHold();
 
-// END HOLD
-deleteBtn.addEventListener("pointerup", () => {
-    clearTimeout(holdTimer);
-});
+        holdTimer = setTimeout(() => {
+            setNumber("");
+            updateDisplay();
+            isHolding = true;
+        }, 500);
+    });
+
+    // END / CANCEL HOLD
+    deleteBtn.addEventListener("pointerup", cancelHold);
+    deleteBtn.addEventListener("pointerleave", cancelHold);
+    deleteBtn.addEventListener("pointercancel", cancelHold);
+}

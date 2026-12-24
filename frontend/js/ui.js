@@ -45,7 +45,7 @@ export function switchTab(tab) {
     if (!history || !dialpad) return;
 
     if (tab === "history") {
-        history.style.display = "block";
+        history.style.display = "flex";
         dialpad.style.display = "none";
     } else {
         history.style.display = "none";
@@ -102,11 +102,27 @@ export function resetUI() {
 
     const speakerBtn =
         document.getElementById("speakerBtn");
+    const speakerSvg = speakerBtn?.querySelector("svg");
 
     if (speakerBtn) {
         speakerBtn.style.background = "";
-        speakerBtn.querySelector("svg").style.color =
-            "var(--color-text-muted)";
+    }
+    if (speakerSvg) {
+        speakerSvg.style.color = "var(--color-text-muted)";
+    }
+
+    const muteBtn = document.getElementById("muteBtn");
+    const muteSvg = muteBtn?.querySelector("svg");
+    if (muteBtn) {
+        muteBtn.style.background = "";
+    }
+    if (muteSvg) {
+        muteSvg.style.color = "var(--color-text-muted)";
+    }
+
+    const remoteIndicator = document.getElementById("remoteMuteIndicator");
+    if (remoteIndicator) {
+        remoteIndicator.style.display = "none";
     }
 
     setNumber("");

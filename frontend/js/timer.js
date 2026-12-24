@@ -2,17 +2,28 @@ let callSeconds = 0;
 let callTimerInterval = null;
 
 export function startTimer() {
+    stopTimer();
     callSeconds = 0;
+
+    const statusEl = document.getElementById("status");
+    if (statusEl) {
+        statusEl.innerText = formatTime(0);
+    }
 
     callTimerInterval = setInterval(() => {
         callSeconds++;
-        document.getElementById("status").innerText =
-            formatTime(callSeconds);
+        const el = document.getElementById("status");
+        if (el) {
+            el.innerText = formatTime(callSeconds);
+        }
     }, 1000);
 }
 
 export function stopTimer() {
-    clearInterval(callTimerInterval);
+    if (callTimerInterval !== null) {
+        clearInterval(callTimerInterval);
+        callTimerInterval = null;
+    }
     callSeconds = 0;
 }
 

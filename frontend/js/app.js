@@ -13,7 +13,6 @@ import "./call.js";
 
 import { Store } from "./storage.js";
 import { setMyNumber } from "./state.js";
-import "./auth.js";
 import { startApp } from "./auth.js";
 import { checkForUpdates } from "./update.js";
 
@@ -29,7 +28,7 @@ window.onload = () => {
     const phoneInput = document.getElementById("phone");
 
     setTimeout(() => {
-        phoneInput.focus();
+        phoneInput?.focus();
     }, 300);
 
     document.getElementById("phone")

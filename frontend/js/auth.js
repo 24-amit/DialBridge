@@ -78,15 +78,30 @@ window.verifyOTP = async () => {
     }
 };
 
+let presenceInterval = null;
+
 window.logout = async () => {
     if (!myNumber) return;
 
+    if (presenceInterval) {
+        clearInterval(presenceInterval);
+        presenceInterval = null;
+    }
+
     const userStatusRef = ref(rtdb, "status/" + myNumber);
 
-    await set(userStatusRef, {
-        online: false,
-        lastSeen: Date.now()
-    });
+    try {
+        await set(userStatusRef, {
+            online: false,
+            lastSeen: Date.now()
+        });
+    } catch (err) {
+        console.error("Failed to update status on logout:", err);
+    }
+
+    if (socket) {
+        socket.disconnect();
+    }
 
     Store.removeItem("userNumber");
     location.reload();
@@ -121,6 +136,11 @@ export async function startApp() {
             cleanupCall();
             stopTimer();
 
+            if (presenceInterval) {
+                clearInterval(presenceInterval);
+                presenceInterval = null;
+            }
+
             Store.removeItem("userNumber");
 
             if (socket) {
@@ -135,7 +155,10 @@ export async function startApp() {
         lastSeen: Date.now()
     });
 
-    setInterval(() => {
+    if (presenceInterval) {
+        clearInterval(presenceInterval);
+    }
+    presenceInterval = setInterval(() => {
         update(userStatusRef, {
             lastSeen: Date.now()
         });
