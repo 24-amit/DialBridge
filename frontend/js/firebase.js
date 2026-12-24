@@ -11,7 +11,8 @@ const firebaseConfig = {
     storageBucket: "dialbridge-app.firebasestorage.app",
     messagingSenderId: "384269588542",
     appId: "1:384269588542:web:f3e11e72d02ecc990bd96f",
-    measurementId: "G-SJ7M0GHVPP"
+    measurementId: "G-SJ7M0GHVPP",
+    databaseURL: "https://dialbridge-app-default-rtdb.firebaseio.com/"
 };
 
 const app = initializeApp(firebaseConfig);
