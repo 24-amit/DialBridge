@@ -1,5 +1,6 @@
 package com.dialbridge.app;
 
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -30,6 +31,11 @@ public class MainActivity extends BridgeActivity {
     public void onResume() {
         super.onResume();
         isForeground = true;
+        setVolumeControlStream(
+                DialBridgeAudioPlugin.isCallAudioActive
+                        ? AudioManager.STREAM_VOICE_CALL
+                        : AudioManager.USE_DEFAULT_STREAM_TYPE
+        );
     }
 
     @Override

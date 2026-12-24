@@ -21,6 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @CapacitorPlugin(name = "DialBridgeAudio")
 public class DialBridgeAudioPlugin extends Plugin {
 
+    public static volatile boolean isCallAudioActive = false;
+
     private AudioFocusRequest focusRequest;
     private Thread ringbackThread;
     private final AtomicBoolean ringbackPlaying = new AtomicBoolean(false);
@@ -84,8 +86,12 @@ public class DialBridgeAudioPlugin extends Plugin {
     }
 
     private boolean applyRoute(AudioManager audioManager, boolean speakerOn) {
+        isCallAudioActive = true;
         requestVoiceFocus(audioManager);
         audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+        if (getActivity() != null) {
+            getActivity().setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+        }
 
         boolean routed = false;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -274,10 +280,14 @@ public class DialBridgeAudioPlugin extends Plugin {
     @PluginMethod
     public void resetAudio(PluginCall call) {
         stopRingbackInternal();
+        isCallAudioActive = false;
         Context context = getContext();
         AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
 
         bridge.executeOnMainThread(() -> {
+            if (getActivity() != null) {
+                getActivity().setVolumeControlStream(AudioManager.USE_DEFAULT_STREAM_TYPE);
+            }
             if (audioManager != null) {
                 try {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
