@@ -303,8 +303,11 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 .header {
     position: relative;
     flex-shrink: 0;
+    width: 100%;
+    max-width: 440px;
+    margin: 0 auto;
     text-align: center;
-    padding: clamp(var(--space-3), 2.2dvh, var(--space-7)) var(--space-6);
+    padding: clamp(16px, 3dvh, 28px) clamp(var(--space-3), 3vw, var(--space-5)) clamp(12px, 2dvh, 18px);
     color: white;
 }
 
@@ -328,8 +331,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     align-items: center;
     justify-content: center;
     gap: 6px;
-    margin-top: var(--space-2);
-    padding: 4px 12px;
+    margin-top: 8px;
+    padding: 5px 13px;
     border-radius: var(--radius-full);
     background: rgba(255, 255, 255, 0.16);
     border: 1px solid rgba(255, 255, 255, 0.25);
@@ -365,16 +368,16 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     }
 }
 
-/* Logout Button (Positioned Top-Right with clear button affordance and 24px margins) */
+/* Logout Button (aligned flush with main card right edge on desktop & mobile) */
 .logout-btn {
     position: absolute;
-    top: var(--space-6);   /* 24px inset */
-    right: var(--space-6); /* 24px top-right inset */
-    padding: 8px 16px;     /* Distinct interactive padding */
+    top: clamp(16px, 2.8dvh, 28px);
+    right: clamp(var(--space-3), 3vw, var(--space-5));
+    padding: 7px 14px;
     border-radius: var(--radius-md);
     background: #ef4444;
     color: white;
-    font-size: var(--text-sm);
+    font-size: var(--text-xs);
     font-weight: 600;
     box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
     transition: background var(--transition), transform var(--transition), box-shadow var(--transition);
@@ -643,8 +646,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 
 .key {
     aspect-ratio: 1;
-    width: clamp(50px, min(19vw, 8.6dvh), 78px);
-    height: clamp(50px, min(19vw, 8.6dvh), 78px);
+    width: clamp(50px, min(19vw, 8.1dvh), 78px);
+    height: clamp(50px, min(19vw, 8.1dvh), 78px);
     margin: 0 auto;
     background: var(--color-key-bg);
     border-radius: var(--radius-full);
@@ -702,8 +705,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 
 /* Standardized footer action buttons scaled to fit viewport height cleanly */
 .random-call-btn {
-    width: clamp(52px, min(16vw, 8.4dvh), 70px);
-    height: clamp(52px, min(16vw, 8.4dvh), 70px);
+    width: clamp(52px, min(16vw, 8.0dvh), 70px);
+    height: clamp(52px, min(16vw, 8.0dvh), 70px);
     border-radius: var(--radius-full);
     background: linear-gradient(135deg, var(--color-brand-from), var(--color-brand-to));
     display: flex;
@@ -728,8 +731,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 }
 
 .call-btn {
-    width: clamp(52px, min(16vw, 8.4dvh), 70px);
-    height: clamp(52px, min(16vw, 8.4dvh), 70px);
+    width: clamp(52px, min(16vw, 8.0dvh), 70px);
+    height: clamp(52px, min(16vw, 8.0dvh), 70px);
     border-radius: var(--radius-full);
     background: var(--color-call);
     display: flex;
@@ -755,8 +758,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 }
 
 .del-btn {
-    width: clamp(52px, min(16vw, 8.4dvh), 70px);
-    height: clamp(52px, min(16vw, 8.4dvh), 70px);
+    width: clamp(52px, min(16vw, 8.0dvh), 70px);
+    height: clamp(52px, min(16vw, 8.0dvh), 70px);
     border-radius: var(--radius-full);
     background: var(--color-del);
     display: flex;
