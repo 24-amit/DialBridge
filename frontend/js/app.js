@@ -16,7 +16,19 @@ import { setMyNumber } from "./state.js";
 import { startApp } from "./auth.js";
 import { checkForUpdates } from "./update.js";
 
+function applyPlatformClass() {
+    const cap = window.Capacitor;
+    const isNative = cap && (
+        (typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) ||
+        (typeof cap.getPlatform === "function" && cap.getPlatform() === "android")
+    );
+    if (isNative) {
+        document.body.classList.add("platform-android");
+    }
+}
+
 window.onload = () => {
+    applyPlatformClass();
     const savedUser = Store.getItem("userNumber");
 
     if (savedUser) {

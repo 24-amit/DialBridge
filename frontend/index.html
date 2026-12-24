@@ -16,9 +16,16 @@
 
 <body>
     <script>
-        if (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) {
-            document.body.classList.add("platform-android");
-        }
+        (function () {
+            var cap = window.Capacitor;
+            var isNative = cap && (
+                (typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) ||
+                (typeof cap.getPlatform === "function" && cap.getPlatform() === "android")
+            );
+            if (isNative) {
+                document.body.classList.add("platform-android");
+            }
+        })();
     </script>
     <!-- LOGIN -->
     <div id="login">

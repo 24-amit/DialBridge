@@ -17,7 +17,7 @@ body.platform-android #login {
 
 body.platform-android #login h1.login-title {
     font-size: clamp(1.125rem, 1rem + 0.75vw, 1.5rem);
-    margin-top: 40px;
+    margin-top: 0;
     margin-bottom: var(--space-5);
 }
 
@@ -46,21 +46,9 @@ body.platform-android .error {
     margin-top: var(--space-2);
 }
 
-/* Hide/restyle APK button in classic top-right pill position */
+/* Hide APK download button inside the already-installed Android app */
 body.platform-android .install-apk-btn {
-    position: absolute;
-    top: 16px;
-    right: 16px;
-    width: auto;
-    padding: 8px 14px;
-    font-size: 12px;
-    font-weight: 700;
-    letter-spacing: 0.3px;
-    color: #fff;
-    border: none;
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    border-radius: 999px;
-    box-shadow: 0 8px 24px rgba(102, 126, 234, 0.35), 0 2px 6px rgba(0, 0, 0, 0.08);
+    display: none !important;
 }
 
 /* HEADER */
