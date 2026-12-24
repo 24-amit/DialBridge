@@ -1,4 +1,4 @@
-const CACHE_NAME = "dialbridge-v23";
+const CACHE_NAME = "dialbridge-v24";
 
 const urlsToCache = [
     "/",
@@ -26,6 +26,7 @@ const urlsToCache = [
     "/js/webrtc.js",
 
     "/icons/logo.png",
+    "/icons/icon-192.png",
 
     "/offline.html"
 ];
