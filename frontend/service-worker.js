@@ -1,4 +1,4 @@
-const CACHE_NAME = "dialbridge-v4";
+const CACHE_NAME = "dialbridge-v5";
 
 const urlsToCache = [
     "/",
@@ -47,6 +47,12 @@ self.addEventListener("activate", event => {
 });
 
 self.addEventListener("fetch", event => {
+    const url = new URL(event.request.url);
+    if (url.pathname.endsWith("/version.json")) {
+        event.respondWith(fetch(event.request, { cache: "no-store" }));
+        return;
+    }
+
     event.respondWith(
         fetch(event.request)
             .catch(() => caches.match(event.request)
