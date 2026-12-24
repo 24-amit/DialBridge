@@ -1,10 +1,11 @@
-const CACHE_NAME = "dialbridge-v7";
+const CACHE_NAME = "dialbridge-v9";
 
 const urlsToCache = [
     "/",
     "/index.html",
     "/manifest.json",
     "/css/style.css",
+    "/css/android-style.css",
 
     "/js/app.js",
     "/js/auth.js",

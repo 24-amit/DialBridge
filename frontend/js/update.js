@@ -1,7 +1,8 @@
 import { APP_VERSION } from "./version.js";
 import { Store } from "./storage.js";
 
-const REMOTE_VERSION_URL = "https://dialbridge.onrender.com/version.json";
+const REMOTE_ORIGIN = "https://dialbridge.onrender.com";
+const REMOTE_VERSION_URL = `${REMOTE_ORIGIN}/version.json`;
 const UPDATE_SNOOZE_KEY = "updateSnoozedVersion";
 const UPDATE_SNOOZE_AT_KEY = "updateSnoozedAt";
 const UPDATE_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -40,6 +41,11 @@ export function shouldPromptForUpdate({
     return true;
 }
 
+export function getUpdateMode({ isNativeApp, origin, remoteOrigin = REMOTE_ORIGIN }) {
+    if (!isNativeApp) return "none";
+    return origin === remoteOrigin ? "reload" : "download";
+}
+
 function snoozeUpdateVersion(version) {
     Store.setItem(UPDATE_SNOOZE_KEY, version);
     Store.setItem(UPDATE_SNOOZE_AT_KEY, String(Date.now()));
@@ -50,8 +56,27 @@ function clearUpdateSnooze() {
     Store.removeItem(UPDATE_SNOOZE_AT_KEY);
 }
 
-function showUpdateModal({ version, apk }) {
+async function applyInPlaceUpdate() {
+    clearUpdateSnooze();
+    try {
+        if ("caches" in window) {
+            const keys = await caches.keys();
+            await Promise.all(keys.map(key => caches.delete(key)));
+        }
+        if ("serviceWorker" in navigator) {
+            const registrations = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(registrations.map(reg => reg.update()));
+        }
+    } catch (err) {
+        console.error("Failed to refresh cache before reload:", err);
+    }
+    window.location.reload();
+}
+
+function showUpdateModal({ version, apk, mode }) {
     if (document.getElementById("updateModalOverlay")) return;
+
+    const isReload = mode === "reload";
 
     const overlay = document.createElement("div");
     overlay.id = "updateModalOverlay";
@@ -70,7 +95,9 @@ function showUpdateModal({ version, apk }) {
 
     const desc = document.createElement("p");
     desc.className = "update-modal-text";
-    desc.innerText = `DialBridge v${version} is available (you have v${APP_VERSION}). Update now for the latest fixes and features.`;
+    desc.innerText = isReload
+        ? `DialBridge v${version} is available (you have v${APP_VERSION}). Tap Update Now to apply it instantly without downloading an APK.`
+        : `DialBridge v${version} is available (you have v${APP_VERSION}). Update now for the latest fixes and features.`;
 
     const actions = document.createElement("div");
     actions.className = "update-modal-actions";
@@ -87,10 +114,14 @@ function showUpdateModal({ version, apk }) {
     const updateBtn = document.createElement("button");
     updateBtn.type = "button";
     updateBtn.className = "update-btn-primary";
-    updateBtn.innerText = "Update Now";
+    updateBtn.innerText = isReload ? "Update Now" : "Download";
     updateBtn.addEventListener("click", () => {
-        snoozeUpdateVersion(version);
         overlay.remove();
+        if (isReload) {
+            applyInPlaceUpdate();
+            return;
+        }
+        snoozeUpdateVersion(version);
         const opened = window.open(apk, "_system");
         if (!opened) {
             window.open(apk, "_blank", "noopener,noreferrer");
@@ -107,11 +138,15 @@ function showUpdateModal({ version, apk }) {
 }
 
 export async function checkForUpdates() {
-    // Only prompt for APK updates inside the installed native Android app
     const isNativeApp =
         typeof window.Capacitor?.isNativePlatform === "function" &&
         window.Capacitor.isNativePlatform();
-    if (!isNativeApp) return;
+
+    const mode = getUpdateMode({
+        isNativeApp,
+        origin: window.location.origin
+    });
+    if (mode === "none") return;
 
     try {
         const response = await fetch(`${REMOTE_VERSION_URL}?t=${Date.now()}`, {
@@ -136,7 +171,7 @@ export async function checkForUpdates() {
         });
 
         if (shouldShow) {
-            showUpdateModal({ version: data.version, apk: data.apk });
+            showUpdateModal({ version: data.version, apk: data.apk, mode });
         }
     } catch (err) {
         console.error("Update check failed:", err);

@@ -1,5 +1,10 @@
 {
   "appId": "com.dialbridge.app",
   "appName": "DialBridge",
-  "webDir": "frontend"
+  "webDir": "frontend",
+  "server": {
+    "url": "https://dialbridge.onrender.com",
+    "cleartext": false,
+    "errorPath": "offline.html"
+  }
 }

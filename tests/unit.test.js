@@ -129,6 +129,29 @@ describe("Frontend Helper Unit Tests", () => {
     );
   });
 
+  it("getUpdateMode returns reload for live server.url app and download for bundled app", () => {
+    const src = fs.readFileSync(path.join(JS_DIR, "update.js"), "utf8");
+    const match = src.match(/export function getUpdateMode[\s\S]*?\n\}(?=\r?\n\r?\n)/);
+    assert.ok(match, "Missing getUpdateMode");
+    const getUpdateMode = new Function(
+      "REMOTE_ORIGIN",
+      `${match[0].replace("export ", "")}; return getUpdateMode;`
+    )("https://dialbridge.onrender.com");
+
+    assert.equal(
+      getUpdateMode({ isNativeApp: false, origin: "https://dialbridge.onrender.com" }),
+      "none"
+    );
+    assert.equal(
+      getUpdateMode({ isNativeApp: true, origin: "https://dialbridge.onrender.com" }),
+      "reload"
+    );
+    assert.equal(
+      getUpdateMode({ isNativeApp: true, origin: "https://localhost" }),
+      "download"
+    );
+  });
+
   it("formatTime formats durations correctly", () => {
     const formatTime = loadFunctionFromModule("timer.js", "formatTime");
     assert.equal(formatTime(0), "0:00");

@@ -1,18 +1,52 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 
 <head>
-    <title>DialBridge</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DialBridge - Offline</title>
+    <style>
+        body {
+            margin: 0;
+            min-height: 100dvh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: system-ui, -apple-system, sans-serif;
+            background: linear-gradient(145deg, #667eea 0%, #764ba2 100%);
+            color: #1e1b2e;
+            padding: 16px;
+        }
+        .box {
+            background: #fff;
+            border-radius: 16px;
+            padding: 28px 24px;
+            max-width: 320px;
+            width: 100%;
+            text-align: center;
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
+        }
+        h1 { font-size: 1.25rem; margin: 0 0 8px; }
+        p { font-size: 0.9rem; color: #6b6882; margin: 0 0 20px; line-height: 1.4; }
+        button {
+            border: none;
+            cursor: pointer;
+            padding: 12px 24px;
+            border-radius: 12px;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: #fff;
+            font-weight: 600;
+            font-size: 0.95rem;
+        }
+    </style>
 </head>
 
 <body>
-
-    <h1>No Internet Connection</h1>
-
-    <p>
-        Please reconnect and try again.
-    </p>
-
+    <div class="box">
+        <h1>No Internet Connection</h1>
+        <p>DialBridge could not reach the server. Please check your connection and try again.</p>
+        <button type="button" onclick="location.href='https://dialbridge.onrender.com'">Retry</button>
+    </div>
 </body>
 
 </html>
