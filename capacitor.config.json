@@ -6,5 +6,11 @@
     "url": "https://dialbridge.onrender.com",
     "cleartext": false,
     "errorPath": "offline.html"
+  },
+  "plugins": {
+    "FirebaseAuthentication": {
+      "skipNativeAuth": true,
+      "providers": ["google.com"]
+    }
   }
 }

@@ -34,8 +34,10 @@ import {
 
 import {
     signInWithPopup,
+    signInWithCredential,
     signInAnonymously,
-    signOut
+    signOut,
+    GoogleAuthProvider
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 window.sendOTP = () => {
@@ -89,14 +91,39 @@ window.verifyOTP = async () => {
     }
 };
 
+function isNativeAndroid() {
+    const cap = window.Capacitor;
+    return Boolean(
+        cap && (
+            (typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) ||
+            (typeof cap.getPlatform === "function" && cap.getPlatform() === "android")
+        )
+    );
+}
+
 window.loginWithGoogle = async () => {
     const message = document.getElementById("msg");
     message.innerText = "Signing in with Google...";
     message.className = "";
 
     try {
-        const result = await signInWithPopup(auth, googleProvider);
-        const user = result.user;
+        let user;
+        const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
+
+        if (isNativeAndroid() && nativeAuth) {
+            const nativeResult = await nativeAuth.signInWithGoogle();
+            const idToken = nativeResult?.credential?.idToken;
+            if (!idToken) {
+                throw new Error("Could not retrieve Google ID token");
+            }
+            const credential = GoogleAuthProvider.credential(idToken);
+            const result = await signInWithCredential(auth, credential);
+            user = result.user;
+        } else {
+            const result = await signInWithPopup(auth, googleProvider);
+            user = result.user;
+        }
+
         const safeId = "google_" + user.uid.slice(0, 12);
         const displayName = user.displayName || user.email || "Google User";
 
@@ -115,7 +142,10 @@ window.loginWithGoogle = async () => {
         console.error("Google sign-in failed:", error);
         if (error?.code === "auth/operation-not-allowed") {
             message.innerText = "Enable Google Sign-In in Firebase Console → Authentication";
-        } else if (error?.code === "auth/popup-closed-by-user") {
+        } else if (
+            error?.code === "auth/popup-closed-by-user" ||
+            /cancel/i.test(error?.message || "")
+        ) {
             message.innerText = "Google sign-in cancelled";
         } else {
             message.innerText = error?.message || "Google sign-in failed";
@@ -205,6 +235,7 @@ export function handleForcedLogout(reason = "Your account was opened on another 
     Store.removeItem("userDisplayName");
     Store.removeItem("userAuthType");
     signOut(auth).catch(() => {});
+    window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut?.().catch(() => {});
     setMyNumber(null);
     disconnectSocketPermanently();
 
@@ -232,6 +263,7 @@ window.logout = async () => {
 
     disconnectSocketPermanently();
     signOut(auth).catch(() => {});
+    window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut?.().catch(() => {});
     Store.removeItem("userNumber");
     Store.removeItem("tempPhone");
     Store.removeItem("userDisplayName");
