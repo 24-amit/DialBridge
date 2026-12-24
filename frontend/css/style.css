@@ -1014,3 +1014,73 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
         left: 140%;
     }
 }
+
+/* IN-APP UPDATE MODAL */
+.update-modal-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 500;
+    background: rgba(17, 15, 30, 0.55);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-4);
+}
+
+.update-modal {
+    width: 100%;
+    max-width: 320px;
+    background: var(--color-surface-2);
+    border-radius: var(--radius-xl);
+    padding: var(--space-6);
+    box-shadow: var(--shadow-card);
+    text-align: center;
+    animation: slideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.update-modal-title {
+    font-size: var(--text-lg);
+    font-weight: 700;
+    color: var(--color-text);
+    margin-bottom: var(--space-2);
+}
+
+.update-modal-text {
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    line-height: 1.45;
+    margin-bottom: var(--space-5);
+}
+
+.update-modal-actions {
+    display: flex;
+    gap: var(--space-3);
+}
+
+.update-btn-secondary,
+.update-btn-primary {
+    flex: 1;
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-lg);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    transition: transform var(--transition), opacity var(--transition);
+}
+
+.update-btn-secondary {
+    background: var(--color-key-bg);
+    color: var(--color-text);
+}
+
+.update-btn-primary {
+    background: linear-gradient(135deg, var(--color-brand-from), var(--color-brand-to));
+    color: white;
+    box-shadow: var(--shadow-btn);
+}
+
+.update-btn-secondary:active,
+.update-btn-primary:active {
+    transform: scale(0.97);
+}

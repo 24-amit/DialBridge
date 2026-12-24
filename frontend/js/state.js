@@ -12,8 +12,6 @@ export let SESSION_ID = createSessionId();
 export let number = "";
 
 export let callStartTime = null;
-export let callSeconds = 0;
-export let callTimerInterval = null;
 
 export let caller = null;
 
@@ -82,14 +80,6 @@ export function setIsMuted(v) {
 
 export function setIsSpeakerOn(v) {
     isSpeakerOn = v;
-}
-
-export function setCallSeconds(v) {
-    callSeconds = v;
-}
-
-export function setCallTimerInterval(v) {
-    callTimerInterval = v;
 }
 
 export function setOnlineUsersCount(v) {

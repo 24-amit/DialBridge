@@ -1,0 +1,223 @@
+const { describe, it, before, after } = require("node:test");
+const assert = require("node:assert/strict");
+const { io } = require("socket.io-client");
+const { createServer } = require("../backend/index");
+
+function wait(sock, event, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`Timeout waiting for event "${event}"`)),
+      timeoutMs
+    );
+    sock.once(event, (data) => {
+      clearTimeout(timer);
+      resolve(data);
+    });
+  });
+}
+
+function waitMatching(sock, event, predicate, timeoutMs = 4000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(new Error(`Timeout waiting for matching event "${event}"`)),
+      timeoutMs
+    );
+    const handler = (data) => {
+      if (predicate(data)) {
+        clearTimeout(timer);
+        sock.off(event, handler);
+        resolve(data);
+      }
+    };
+    sock.on(event, handler);
+  });
+}
+
+describe("HTTP & Socket.IO Integration Tests", () => {
+  let server;
+  let ioServer;
+  let baseUrl;
+  const openClients = [];
+
+  function connectClient(opts = {}) {
+    const client = io(baseUrl, {
+      transports: ["websocket"],
+      reconnection: false,
+      ...opts,
+    });
+    openClients.push(client);
+    return client;
+  }
+
+  before(async () => {
+    const created = createServer();
+    server = created.server;
+    ioServer = created.io;
+    await new Promise((resolve) => server.listen(0, resolve));
+    const { port } = server.address();
+    baseUrl = `http://127.0.0.1:${port}`;
+  });
+
+  after(async () => {
+    for (const c of openClients) {
+      if (c.connected) c.disconnect();
+    }
+    await new Promise((resolve) => ioServer.close(() => resolve()));
+  });
+
+  it("serves static frontend, /health, /version.json (with CORS), and /manifest.json", async () => {
+    const health = await fetch(`${baseUrl}/health`);
+    assert.equal(health.status, 200);
+    assert.deepEqual(await health.json(), { status: "ok" });
+
+    const home = await fetch(`${baseUrl}/`);
+    assert.equal(home.status, 200);
+    const html = await home.text();
+    assert.ok(html.includes("DialBridge"));
+    assert.ok(html.includes('id="randomCallBtn"'));
+    assert.ok(html.includes('id="onlineUsersBadge"'));
+
+    const ver = await fetch(`${baseUrl}/version.json`);
+    assert.equal(ver.status, 200);
+    assert.equal(ver.headers.get("access-control-allow-origin"), "*");
+    const verData = await ver.json();
+    assert.equal(typeof verData.version, "string");
+    assert.ok(verData.apk.endsWith("DialBridge.apk"));
+
+    const manifest = await fetch(`${baseUrl}/manifest.json`);
+    assert.equal(manifest.status, 200);
+    assert.equal((await manifest.json()).name, "DialBridge");
+  });
+
+  it("handles full signaling lifecycle: online count, random call, busy, mute, SDP/ICE, kick, disconnect", async () => {
+    // 1. User A1 connects
+    const a1 = connectClient();
+    const initCnt = wait(a1, "online-users-count");
+    await wait(a1, "connect");
+    assert.equal((await initCnt).count, 0);
+
+    // 2. Register A1
+    const cnt1 = waitMatching(a1, "online-users-count", (d) => d.count === 1 && d.available === 1);
+    a1.emit("register", { phone: "+911111111111", sessionId: "s1" });
+    await cnt1;
+
+    // 3. Offline target returns user-offline
+    const offlineP = wait(a1, "user-offline");
+    a1.emit("call-user", { to: "+919999999999", from: "+911111111111" });
+    await offlineP;
+
+    // 4. Random call alone returns no-users-available
+    const aloneP = wait(a1, "no-users-available");
+    a1.emit("random-call", { from: "+911111111111" });
+    await aloneP;
+
+    // 5. User B joins
+    const b = connectClient();
+    await wait(b, "connect");
+    const cnt2 = waitMatching(a1, "online-users-count", (d) => d.count === 2 && d.available === 2);
+    b.emit("register", { phone: "+912222222222", sessionId: "s2" });
+    await cnt2;
+
+    // 6. Random call matches A1 -> B and marks both busy
+    const matchedP = wait(a1, "random-call-matched");
+    const ringP = wait(a1, "call-ringing");
+    const incBP = wait(b, "incoming-call");
+    const busyCntP = waitMatching(a1, "online-users-count", (d) => d.count === 2 && d.available === 0);
+    a1.emit("random-call", { from: "+911111111111" });
+    assert.equal((await matchedP).to, "+912222222222");
+    await ringP;
+    const inc = await incBP;
+    assert.equal(inc.from, "+911111111111");
+    assert.equal(inc.isRandom, true);
+    await busyCntP;
+
+    // 7. User C joins, tries calling busy B and random call
+    const c = connectClient();
+    await wait(c, "connect");
+    const cnt3 = waitMatching(c, "online-users-count", (d) => d.count === 3 && d.available === 1);
+    c.emit("register", { phone: "+913333333333", sessionId: "s3" });
+    await cnt3;
+
+    const busyRejP = wait(c, "call-rejected");
+    c.emit("call-user", { to: "+912222222222", from: "+913333333333" });
+    assert.equal((await busyRejP).reason, "busy");
+
+    const noUsersCP = wait(c, "no-users-available");
+    c.emit("random-call", { from: "+913333333333" });
+    await noUsersCP;
+
+    // 8. Accept, mute, offer/answer/ice relay
+    const accP = wait(a1, "call-accepted");
+    b.emit("call-accepted", { to: "+911111111111", from: "+912222222222" });
+    await accP;
+
+    const muteP = wait(b, "remote-mute-state");
+    a1.emit("mute-state-changed", { to: "+912222222222", muted: true });
+    assert.equal((await muteP).muted, true);
+
+    const offerP = wait(b, "offer");
+    a1.emit("offer", { to: "+912222222222", offer: { type: "offer", sdp: "sdp1" } });
+    assert.equal((await offerP).sdp, "sdp1");
+
+    const ansP = wait(a1, "answer");
+    b.emit("answer", { to: "+911111111111", answer: { type: "answer", sdp: "sdp2" } });
+    assert.equal((await ansP).sdp, "sdp2");
+
+    const iceP = wait(b, "ice-candidate");
+    a1.emit("ice-candidate", { to: "+912222222222", candidate: { candidate: "c1" } });
+    assert.equal((await iceP).candidate, "c1");
+
+    // 9. Same-number login on A2 kicks A1 & ends B's call
+    const a2 = connectClient();
+    await wait(a2, "connect");
+    const kickP = wait(a1, "force-logout");
+    const endBP = wait(b, "call-ended");
+    a2.emit("register", { phone: "+911111111111", sessionId: "s1-new" });
+    assert.ok((await kickP).reason.includes("another device"));
+    await endBP;
+
+    await new Promise((r) => setTimeout(r, 250));
+    const statsP = wait(a2, "online-users-count");
+    a2.emit("get-online-users");
+    const stats = await statsP;
+    assert.equal(stats.count, 3);
+    assert.equal(stats.available, 3);
+
+    // 10. New calls route to A2; mid-call disconnect notifies B
+    const incA2P = wait(a2, "incoming-call");
+    b.emit("call-user", { to: "+911111111111", from: "+912222222222" });
+    assert.equal((await incA2P).from, "+912222222222");
+
+    const peerEndP = wait(b, "call-ended");
+    const dropCntP = waitMatching(b, "online-users-count", (d) => d.count === 2 && d.available === 2);
+    a2.disconnect();
+    await peerEndP;
+    await dropCntP;
+
+    // 11. Legacy string register backwards compatibility
+    const legacy = connectClient();
+    await wait(legacy, "connect");
+    const legCntP = waitMatching(b, "online-users-count", (d) => d.count === 3);
+    legacy.emit("register", "+914444444444");
+    await legCntP;
+
+    // 12. Call reject & end-call clear busy state
+    const incCP = wait(c, "incoming-call");
+    b.emit("call-user", { to: "+913333333333", from: "+912222222222" });
+    await incCP;
+    const rejBP = wait(b, "call-rejected");
+    const availBackP = waitMatching(b, "online-users-count", (d) => d.available === 3);
+    c.emit("call-rejected", { to: "+912222222222", from: "+913333333333" });
+    await rejBP;
+    await availBackP;
+
+    // 13. Offline targets do not crash server
+    b.emit("offer", { to: "+910000000000", offer: { type: "offer" } });
+    b.emit("mute-state-changed", { to: "+910000000000", muted: false });
+    b.emit("end-call", { to: "+910000000000", from: "+912222222222" });
+
+    b.disconnect();
+    c.disconnect();
+    legacy.disconnect();
+  });
+});
