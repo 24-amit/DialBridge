@@ -4,6 +4,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const path = require("path");
 const { attachSignaling } = require("./signaling");
+const { initPushIfConfigured } = require("./push");
 
 function createServer() {
   const app = express();
@@ -36,6 +37,7 @@ function createServer() {
 }
 
 if (require.main === module) {
+  initPushIfConfigured();
   const { server } = createServer();
   const PORT = process.env.PORT || 5000;
   server.listen(PORT, () => {

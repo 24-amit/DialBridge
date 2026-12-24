@@ -44,6 +44,24 @@ export function showIncomingCallNotification({ callerLabel, isRandom = false }) 
     }
 }
 
+export function clearNativeCallNotification() {
+    window.Capacitor?.Plugins?.DialBridgePush?.clearCallNotification?.().catch(() => {});
+}
+
+export async function initNativePushAndGetToken() {
+    const pushPlugin = window.Capacitor?.Plugins?.DialBridgePush;
+    if (!pushPlugin || typeof pushPlugin.requestPermissionAndGetToken !== "function") {
+        return null;
+    }
+    try {
+        const res = await pushPlugin.requestPermissionAndGetToken();
+        return res?.token || null;
+    } catch (err) {
+        console.warn("Native push setup failed:", err);
+        return null;
+    }
+}
+
 export function closeIncomingCallNotification() {
     if (activeIncomingNotification) {
         try {
@@ -53,6 +71,7 @@ export function closeIncomingCallNotification() {
         }
         activeIncomingNotification = null;
     }
+    clearNativeCallNotification();
 }
 
 export function showMissedCallNotification(calls) {

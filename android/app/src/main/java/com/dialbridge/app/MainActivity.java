@@ -1,12 +1,40 @@
 package com.dialbridge.app;
 
+import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowManager;
+
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+    public static volatile boolean isForeground = false;
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(DialBridgeAudioPlugin.class);
+        registerPlugin(DialBridgePushPlugin.class);
         super.onCreate(savedInstanceState);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true);
+            setTurnScreenOn(true);
+        } else {
+            getWindow().addFlags(
+                    WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                            | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            );
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        isForeground = true;
+    }
+
+    @Override
+    public void onPause() {
+        isForeground = false;
+        super.onPause();
     }
 }

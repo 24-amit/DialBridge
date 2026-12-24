@@ -1,0 +1,148 @@
+package com.dialbridge.app;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.media.AudioAttributes;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+
+import androidx.annotation.NonNull;
+import androidx.core.app.NotificationCompat;
+
+import com.google.firebase.messaging.FirebaseMessagingService;
+import com.google.firebase.messaging.RemoteMessage;
+
+import java.util.Map;
+
+public class DialBridgeMessagingService extends FirebaseMessagingService {
+
+    public static final String CALL_CHANNEL_ID = "dialbridge_incoming_calls";
+    public static final int INCOMING_CALL_NOTIFICATION_ID = 4101;
+
+    @Override
+    public void onNewToken(@NonNull String token) {
+        super.onNewToken(token);
+        getSharedPreferences("dialbridge_push", MODE_PRIVATE)
+                .edit()
+                .putString("fcm_token", token)
+                .apply();
+    }
+
+    @Override
+    public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
+        Map<String, String> data = remoteMessage.getData();
+        if (data == null || data.isEmpty()) return;
+
+        String type = data.get("type");
+        if (!"incoming_call".equals(type)) return;
+
+        // If the app UI is already open in foreground, Socket.IO shows the full-screen overlay directly
+        if (MainActivity.isForeground) return;
+
+        String from = data.get("from");
+        String fromName = data.get("fromName");
+        boolean isRandom = "true".equals(data.get("isRandom"));
+        String callerLabel = (fromName != null && !fromName.isEmpty())
+                ? fromName
+                : (from != null && !from.isEmpty() ? from : "DialBridge User");
+
+        wakeScreenBriefly();
+        showIncomingCallNotification(callerLabel, from, isRandom);
+    }
+
+    private void wakeScreenBriefly() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+            if (pm != null) {
+                PowerManager.WakeLock wl = pm.newWakeLock(
+                        PowerManager.PARTIAL_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        "DialBridge:IncomingCallWake"
+                );
+                wl.acquire(10_000L);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void ensureCallChannel(NotificationManager manager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+
+        NotificationChannel existing = manager.getNotificationChannel(CALL_CHANNEL_ID);
+        if (existing != null) return;
+
+        Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        AudioAttributes attrs = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build();
+
+        NotificationChannel channel = new NotificationChannel(
+                CALL_CHANNEL_ID,
+                "Incoming Calls",
+                NotificationManager.IMPORTANCE_HIGH
+        );
+        channel.setDescription("Full-screen incoming voice call alerts");
+        channel.setSound(ringtoneUri, attrs);
+        channel.enableVibration(true);
+        channel.setVibrationPattern(new long[]{0, 400, 200, 400});
+        channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+        channel.setBypassDnd(true);
+        manager.createNotificationChannel(channel);
+    }
+
+    private void showIncomingCallNotification(String callerLabel, String from, boolean isRandom) {
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+
+        ensureCallChannel(manager);
+
+        Intent fullScreenIntent = new Intent(this, MainActivity.class);
+        fullScreenIntent.setFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
+        fullScreenIntent.putExtra("incoming_call_from", from != null ? from : "");
+        fullScreenIntent.putExtra("incoming_call_name", callerLabel);
+        fullScreenIntent.putExtra("incoming_call_random", isRandom);
+
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            flags |= PendingIntent.FLAG_IMMUTABLE;
+        }
+        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, fullScreenIntent, flags);
+
+        Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+        String title = isRandom ? "Incoming Random Call" : "Incoming DialBridge Call";
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CALL_CHANNEL_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(callerLabel)
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setSound(ringtoneUri)
+                .setVibrate(new long[]{0, 400, 200, 400})
+                .setOngoing(true)
+                .setAutoCancel(true)
+                .setTimeoutAfter(35_000L)
+                .setContentIntent(pendingIntent)
+                .setFullScreenIntent(pendingIntent, true)
+                .addAction(0, "Answer", pendingIntent);
+
+        manager.notify(INCOMING_CALL_NOTIFICATION_ID, builder.build());
+    }
+
+    public static void cancelIncomingCallNotification(Context context) {
+        NotificationManager manager =
+                (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.cancel(INCOMING_CALL_NOTIFICATION_ID);
+        }
+    }
+}

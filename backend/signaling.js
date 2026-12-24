@@ -21,9 +21,12 @@ function pickRandomCandidate(candidates, rng = Math.random) {
 const MAX_MISSED_PER_USER = 20;
 const MISSED_TTL_MS = 24 * 60 * 60 * 1000;
 
+const { saveFcmToken, sendIncomingCallPush } = require("./push");
+
 function attachSignaling(io) {
   const onlineUsers = new Map();
   const pendingMissedCalls = new Map();
+  const fcmTokens = new Map();
 
   function queueMissedCall(to, entry) {
     if (!to || !entry?.from || to === entry.from) return;
@@ -159,6 +162,14 @@ function attachSignaling(io) {
       flushMissedCalls(phone, socket);
     });
 
+    socket.on("register-fcm-token", ({ phone, token } = {}) => {
+      const targetPhone = (phone && String(phone).trim()) || socket.data.phone;
+      const cleanToken = token ? String(token).trim() : "";
+      if (!targetPhone || !cleanToken) return;
+      fcmTokens.set(targetPhone, cleanToken);
+      saveFcmToken(targetPhone, cleanToken).catch(() => {});
+    });
+
     socket.on("get-online-users", () => {
       socket.emit("online-users-count", getOnlineStats());
     });
@@ -198,6 +209,13 @@ function attachSignaling(io) {
           fromName: resolvedCallerName,
           isRandom: false,
         });
+        sendIncomingCallPush({
+          token: fcmTokens.get(to),
+          to,
+          from: callerPhone,
+          fromName: resolvedCallerName,
+          isRandom: false,
+        }).catch(() => {});
         socket.emit("user-offline");
         return;
       }
@@ -219,6 +237,14 @@ function attachSignaling(io) {
         fromName: resolvedCallerName,
         isRandom: false,
       });
+      // DialBridgeMessagingService ignores this push if MainActivity is already in foreground
+      sendIncomingCallPush({
+        token: fcmTokens.get(to),
+        to,
+        from: callerPhone,
+        fromName: resolvedCallerName,
+        isRandom: false,
+      }).catch(() => {});
     });
 
     socket.on("random-call", ({ from, fromName } = {}) => {
@@ -258,6 +284,13 @@ function attachSignaling(io) {
         fromName: resolvedCallerName,
         isRandom: true,
       });
+      sendIncomingCallPush({
+        token: fcmTokens.get(pick.phone),
+        to: pick.phone,
+        from: callerPhone,
+        fromName: resolvedCallerName,
+        isRandom: true,
+      }).catch(() => {});
     });
 
     socket.on("call-accepted", ({ to } = {}) => {

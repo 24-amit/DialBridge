@@ -255,4 +255,27 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     caller.disconnect();
     receiver.disconnect();
   });
+
+  it("accepts register-fcm-token safely when Firebase Admin is not configured", async () => {
+    const client = connectClient();
+    await wait(client, "connect");
+    const cntP = waitMatching(client, "online-users-count", (d) => d.count === 1);
+    client.emit("register", { phone: "+917777777777", sessionId: "fcm1", displayName: "FCM User" });
+    await cntP;
+
+    client.emit("register-fcm-token", { phone: "+917777777777", token: "fake-device-token-123" });
+    client.emit("register-fcm-token", {});
+
+    // Calling offline user with a registered token still responds cleanly with user-offline
+    const offP = wait(client, "user-offline");
+    client.emit("call-user", { to: "+918888888888", from: "+917777777777", fromName: "FCM User" });
+    await offP;
+
+    const statsP = wait(client, "online-users-count");
+    client.emit("get-online-users");
+    const stats = await statsP;
+    assert.equal(stats.count, 1);
+
+    client.disconnect();
+  });
 });

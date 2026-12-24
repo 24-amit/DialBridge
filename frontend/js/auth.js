@@ -15,6 +15,10 @@ import { enableDialpadKeyboard } from "./dialpad.js";
 import { setupSocketEvents } from "./socket.js";
 import { cleanupCall } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
+import {
+    initNativePushAndGetToken,
+    clearNativeCallNotification
+} from "./notifications.js";
 
 import {
     ref,
@@ -256,6 +260,64 @@ window.loginAsGuest = async () => {
 let presenceInterval = null;
 let sessionUnsubscribe = null;
 let activeUserStatusRef = null;
+let cachedFcmToken = null;
+let reconnectListenersBound = false;
+
+function registerFcmTokenIfReady() {
+    if (isLoggingOut || !myNumber || !cachedFcmToken || !socket?.connected) return;
+    socket.emit("register-fcm-token", {
+        phone: myNumber,
+        token: cachedFcmToken
+    });
+}
+
+function registerSocketAndPresence() {
+    if (isLoggingOut || !myNumber) return;
+
+    if (socket) {
+        if (!socket.connected) {
+            try {
+                socket.connect();
+            } catch (_) {
+                // Ignore reconnect errors
+            }
+        } else {
+            const displayName = Store.getItem("userDisplayName") || formatCaller(myNumber);
+            socket.emit("register", {
+                phone: myNumber,
+                sessionId: SESSION_ID,
+                displayName
+            });
+            registerFcmTokenIfReady();
+        }
+    }
+
+    if (activeUserStatusRef) {
+        set(activeUserStatusRef, {
+            online: true,
+            lastSeen: Date.now()
+        }).catch(() => {});
+        onDisconnect(activeUserStatusRef).set({
+            online: false,
+            lastSeen: Date.now()
+        }).catch?.(() => {});
+    }
+}
+
+function bindReconnectListeners() {
+    if (reconnectListenersBound) return;
+    reconnectListenersBound = true;
+
+    document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+            registerSocketAndPresence();
+        }
+    });
+
+    window.addEventListener("online", () => {
+        registerSocketAndPresence();
+    });
+}
 
 function stopSessionTracking() {
     if (presenceInterval) {
@@ -289,6 +351,7 @@ export function handleForcedLogout(reason = "Your account was opened on another 
     setIsLoggingOut(true);
 
     stopSessionTracking();
+    clearNativeCallNotification();
     cleanupCall();
     stopTimer();
 
@@ -321,6 +384,7 @@ window.logout = async () => {
 
     const statusRef = activeUserStatusRef || ref(rtdb, "status/" + myNumber);
     stopSessionTracking();
+    clearNativeCallNotification();
     cleanupCall();
     stopTimer();
 
@@ -365,6 +429,7 @@ export async function startApp() {
 
     enableDialpadKeyboard();
     loadCallHistory(myNumber);
+    bindReconnectListeners();
 
     // Connect Socket.IO immediately so single-session logout, online count, and random call work even if RTDB is slow
     setSocket(
@@ -382,10 +447,21 @@ export async function startApp() {
                 sessionId: SESSION_ID,
                 displayName
             });
+            registerFcmTokenIfReady();
         }
     });
 
     setupSocketEvents();
+
+    // Request notification permission & register FCM token on Android for killed/Recents calls
+    if (isNativeAndroid()) {
+        initNativePushAndGetToken().then((token) => {
+            if (token && !isLoggingOut) {
+                cachedFcmToken = token;
+                registerFcmTokenIfReady();
+            }
+        });
+    }
 
     // Sync presence & single-session state with Firebase RTDB as secondary channel
     try {
