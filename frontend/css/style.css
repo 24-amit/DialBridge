@@ -304,7 +304,7 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     position: relative;
     flex-shrink: 0;
     text-align: center;
-    padding: clamp(var(--space-5), 3vh, var(--space-8)) var(--space-6);
+    padding: clamp(var(--space-3), 2.2dvh, var(--space-7)) var(--space-6);
     color: white;
 }
 
@@ -579,11 +579,12 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     z-index: 10;
     background: var(--color-surface-2);
     border-radius: 0 0 var(--radius-xl) var(--radius-xl);
-    padding: var(--space-4) var(--space-4) clamp(var(--space-4), 3.5vh, var(--space-6));
+    padding: clamp(var(--space-2), 1.8dvh, var(--space-4)) var(--space-4) clamp(var(--space-3), 2.4dvh, var(--space-5));
     display: flex;
     flex-direction: column;
     justify-content: space-evenly;
-    gap: clamp(var(--space-3), 2.5vh, var(--space-5));
+    gap: clamp(var(--space-2), 1.6dvh, var(--space-4));
+    overflow-y: auto;
 }
 
 /* NUMBER BAR */
@@ -591,12 +592,12 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: clamp(48px, 9vh, 62px);
+    min-height: clamp(44px, 7.2dvh, 60px);
     background: var(--color-bg);
     border: 1.5px solid var(--color-divider);
     border-radius: var(--radius-lg);
     padding: var(--space-2) var(--space-4);
-    font-size: clamp(1.3rem, 5vw, 1.75rem);
+    font-size: clamp(1.2rem, min(5vw, 3dvh), 1.75rem);
     font-weight: 700;
     color: var(--color-text);
     letter-spacing: 0.06em;
@@ -637,14 +638,13 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 .keypad {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: clamp(var(--space-2), 2.5vw, var(--space-4));
+    gap: clamp(var(--space-2), min(2.4vw, 1.4dvh), var(--space-4));
 }
 
 .key {
     aspect-ratio: 1;
-    max-width: 80px;
-    max-height: 80px;
-    width: 100%;
+    width: clamp(50px, min(19vw, 8.6dvh), 78px);
+    height: clamp(50px, min(19vw, 8.6dvh), 78px);
     margin: 0 auto;
     background: var(--color-key-bg);
     border-radius: var(--radius-full);
@@ -694,15 +694,16 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 .action-row {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
-    gap: clamp(var(--space-2), 2.5vw, var(--space-4));
+    gap: clamp(var(--space-2), min(2.4vw, 1.4dvh), var(--space-4));
     align-items: center;
     justify-items: center;
+    flex-shrink: 0;
 }
 
-/* Standardized 72px diameter for footer action buttons */
+/* Standardized footer action buttons scaled to fit viewport height cleanly */
 .random-call-btn {
-    width: clamp(60px, 16vw, 72px);
-    height: clamp(60px, 16vw, 72px);
+    width: clamp(52px, min(16vw, 8.4dvh), 70px);
+    height: clamp(52px, min(16vw, 8.4dvh), 70px);
     border-radius: var(--radius-full);
     background: linear-gradient(135deg, var(--color-brand-from), var(--color-brand-to));
     display: flex;
@@ -727,8 +728,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 }
 
 .call-btn {
-    width: clamp(60px, 16vw, 72px);
-    height: clamp(60px, 16vw, 72px);
+    width: clamp(52px, min(16vw, 8.4dvh), 70px);
+    height: clamp(52px, min(16vw, 8.4dvh), 70px);
     border-radius: var(--radius-full);
     background: var(--color-call);
     display: flex;
@@ -754,8 +755,8 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 }
 
 .del-btn {
-    width: clamp(60px, 16vw, 72px);
-    height: clamp(60px, 16vw, 72px);
+    width: clamp(52px, min(16vw, 8.4dvh), 70px);
+    height: clamp(52px, min(16vw, 8.4dvh), 70px);
     border-radius: var(--radius-full);
     background: var(--color-del);
     display: flex;
