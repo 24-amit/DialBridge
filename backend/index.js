@@ -9,6 +9,7 @@ const { initPushIfConfigured, getPushDiagnostics } = require("./push");
 function createServer() {
   const app = express();
   app.use(cors());
+  app.use(express.json());
 
   const server = http.createServer(app);
   const io = new Server(server, {
@@ -41,6 +42,14 @@ function createServer() {
   });
 
   const signaling = attachSignaling(io);
+
+  // Allows native Android Decline button to reject a call even when the app process is killed
+  app.post("/reject-call", (req, res) => {
+    const to = req.body?.to ? String(req.body.to).trim() : "";
+    const from = req.body?.from ? String(req.body.from).trim() : "";
+    const notified = signaling.rejectCall({ to, from });
+    res.json({ ok: true, notified });
+  });
 
   return { app, server, io, signaling };
 }

@@ -1,6 +1,7 @@
 package com.dialbridge.app;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 
@@ -26,6 +27,78 @@ import com.google.firebase.messaging.FirebaseMessaging;
         }
 )
 public class DialBridgePushPlugin extends Plugin {
+
+    private static volatile DialBridgePushPlugin activeInstance = null;
+    private static volatile JSObject pendingCallAction = null;
+    private static final long ACTION_TTL_MS = 45_000L;
+
+    @Override
+    public void load() {
+        super.load();
+        activeInstance = this;
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+        }
+        super.handleOnDestroy();
+    }
+
+    public static void captureCallIntent(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getStringExtra("incoming_call_action");
+        if (action == null || action.isEmpty()) return;
+
+        String from = intent.getStringExtra("incoming_call_from");
+        String fromName = intent.getStringExtra("incoming_call_name");
+        boolean isRandom = intent.getBooleanExtra("incoming_call_random", false);
+
+        // Clear extras so configuration changes do not replay the action
+        intent.removeExtra("incoming_call_action");
+        intent.removeExtra("incoming_call_from");
+        intent.removeExtra("incoming_call_name");
+        intent.removeExtra("incoming_call_random");
+        intent.removeExtra("incoming_call_callee");
+
+        emitCallAction(action, from, fromName, isRandom);
+    }
+
+    public static void emitCallAction(String action, String from, String fromName, boolean isRandom) {
+        JSObject data = new JSObject();
+        data.put("action", action != null ? action : "show");
+        data.put("from", from != null ? from : "");
+        data.put("fromName", fromName != null ? fromName : "");
+        data.put("isRandom", isRandom);
+        data.put("ts", System.currentTimeMillis());
+
+        pendingCallAction = data;
+
+        DialBridgePushPlugin instance = activeInstance;
+        if (instance != null) {
+            instance.notifyListeners("callAction", data, true);
+        }
+    }
+
+    @PluginMethod
+    public void consumePendingCallAction(PluginCall call) {
+        JSObject action = pendingCallAction;
+        pendingCallAction = null;
+
+        if (action == null) {
+            call.resolve(new JSObject());
+            return;
+        }
+
+        long ts = action.optLong("ts", 0L);
+        if (ts > 0L && (System.currentTimeMillis() - ts) > ACTION_TTL_MS) {
+            call.resolve(new JSObject());
+            return;
+        }
+
+        call.resolve(action);
+    }
 
     @PluginMethod
     public void requestPermissionAndGetToken(PluginCall call) {

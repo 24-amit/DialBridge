@@ -284,4 +284,33 @@ describe("HTTP & Socket.IO Integration Tests", () => {
 
     client.disconnect();
   });
+
+  it("rejects an active call via POST /reject-call for killed Android Decline action", async () => {
+    const caller = connectClient();
+    const callee = connectClient();
+    await Promise.all([wait(caller, "connect"), wait(callee, "connect")]);
+
+    caller.emit("register", { phone: "+911234500001", sessionId: "r1" });
+    callee.emit("register", { phone: "+911234500002", sessionId: "r2" });
+    await waitMatching(callee, "online-users-count", (d) => d.count === 2);
+
+    const incP = wait(callee, "incoming-call");
+    caller.emit("call-user", { to: "+911234500002", from: "+911234500001" });
+    await incP;
+
+    const rejP = wait(caller, "call-rejected");
+    const res = await fetch(`${baseUrl}/reject-call`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to: "+911234500001", from: "+911234500002" }),
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.notified, true);
+    await rejP;
+
+    caller.disconnect();
+    callee.disconnect();
+  });
 });

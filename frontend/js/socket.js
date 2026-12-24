@@ -13,6 +13,7 @@ import {
     setCurrentCallUser,
     setCurrentCallUserName,
     setCallStartTime,
+    caller,
     setOnlineUsersCount,
     setAvailableUsersCount,
     isSpeakerOn
@@ -104,6 +105,10 @@ export function setupSocketEvents() {
         if (!data?.from) return;
 
         if (CALL_STATE !== "IDLE") {
+            // Avoid rejecting the same caller if notification Answer/Show already opened the call UI
+            if (data.from === caller || data.from === currentCallUser) {
+                return;
+            }
             socket.emit("call-rejected", { to: data.from, from: myNumber });
             return;
         }
@@ -250,5 +255,87 @@ export function setupSocketEvents() {
                 resetUI();
             }
         });
+    }
+}
+
+async function waitForSocketConnected(timeoutMs = 8000) {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+        if (isLoggingOut || !myNumber) return false;
+        if (socket?.connected) return true;
+        await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    return Boolean(socket?.connected);
+}
+
+export async function handleNativeCallAction(data) {
+    const action = data?.action;
+    const from = data?.from ? String(data.from).trim() : "";
+    if (!action || !from) return;
+
+    const displayLabel = (data?.fromName && String(data.fromName).trim()) || formatCaller(from);
+    const isRandom = Boolean(data?.isRandom);
+
+    if (action === "decline") {
+        stopRingtones();
+        closeIncomingCallNotification();
+        const incomingEl = document.getElementById("incoming");
+        if (incomingEl) incomingEl.style.display = "none";
+        if (socket?.connected) {
+            socket.emit("call-rejected", { to: from, from: myNumber });
+        }
+        setCaller(null);
+        setCallerName(null);
+        setCurrentCallUser(null);
+        setCurrentCallUserName(null);
+        setCallState("IDLE");
+        return;
+    }
+
+    if (action === "show") {
+        if (CALL_STATE !== "IDLE" && (caller === from || currentCallUser === from)) {
+            return;
+        }
+        clearResetTimeout();
+        setCallState("RINGING");
+        setCaller(from);
+        setCallerName(displayLabel);
+        const label = document.querySelector("#incoming .incoming-label");
+        if (label) {
+            label.innerText = isRandom ? "Incoming Random Call" : "Incoming Call";
+        }
+        const incomingNum = document.getElementById("incomingNum");
+        if (incomingNum) incomingNum.innerText = displayLabel;
+        const incomingEl = document.getElementById("incoming");
+        if (incomingEl) incomingEl.style.display = "flex";
+        startRingtone();
+        return;
+    }
+
+    if (action === "answer") {
+        clearResetTimeout();
+        stopRingtones();
+        closeIncomingCallNotification();
+
+        setCaller(from);
+        setCallerName(displayLabel);
+        setCurrentCallUser(from);
+        setCurrentCallUserName(displayLabel);
+
+        const incomingEl = document.getElementById("incoming");
+        if (incomingEl) incomingEl.style.display = "none";
+        showCallScreen("Connecting...");
+
+        const ready = await waitForSocketConnected(8000);
+        if (!ready) {
+            setCallState("IDLE");
+            resetUI();
+            alert("Could not connect to server to answer the call");
+            return;
+        }
+
+        if (CALL_STATE !== "IN_CALL" && typeof window.acceptCall === "function") {
+            await window.acceptCall();
+        }
     }
 }

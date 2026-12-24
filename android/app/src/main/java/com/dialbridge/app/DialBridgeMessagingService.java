@@ -53,13 +53,14 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         if (fromName == null || fromName.isEmpty()) {
             fromName = data.get("fromName");
         }
+        String calleeId = data.get("calleeId");
         boolean isRandom = "true".equals(data.get("isRandom"));
         String callerLabel = (fromName != null && !fromName.isEmpty())
                 ? fromName
                 : (from != null && !from.isEmpty() ? from : "DialBridge User");
 
         wakeScreenBriefly();
-        showIncomingCallNotification(callerLabel, from, isRandom);
+        showIncomingCallNotification(callerLabel, from, calleeId, isRandom);
     }
 
     private void wakeScreenBriefly() {
@@ -102,28 +103,55 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         manager.createNotificationChannel(channel);
     }
 
-    private void showIncomingCallNotification(String callerLabel, String from, boolean isRandom) {
+    private Intent buildMainActivityCallIntent(String action, String callerId, String callerLabel, String calleeId, boolean isRandom) {
+        Intent intent = new Intent(this, MainActivity.class);
+        intent.setAction(action);
+        intent.setFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP
+        );
+        intent.putExtra("incoming_call_action", "com.dialbridge.app.ACTION_ANSWER_CALL".equals(action) ? "answer" : "show");
+        intent.putExtra("incoming_call_from", callerId != null ? callerId : "");
+        intent.putExtra("incoming_call_name", callerLabel != null ? callerLabel : "");
+        intent.putExtra("incoming_call_callee", calleeId != null ? calleeId : "");
+        intent.putExtra("incoming_call_random", isRandom);
+        return intent;
+    }
+
+    private void showIncomingCallNotification(String callerLabel, String from, String calleeId, boolean isRandom) {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
         ensureCallChannel(manager);
 
-        Intent fullScreenIntent = new Intent(this, MainActivity.class);
-        fullScreenIntent.setFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP
-        );
-        fullScreenIntent.putExtra("incoming_call_from", from != null ? from : "");
-        fullScreenIntent.putExtra("incoming_call_name", callerLabel);
-        fullScreenIntent.putExtra("incoming_call_random", isRandom);
-
         int flags = PendingIntent.FLAG_UPDATE_CURRENT;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent answerPendingIntent = PendingIntent.getActivity(this, 0, fullScreenIntent, flags);
+
+        Intent showIntent = buildMainActivityCallIntent(
+                "com.dialbridge.app.ACTION_SHOW_CALL",
+                from,
+                callerLabel,
+                calleeId,
+                isRandom
+        );
+        PendingIntent showPendingIntent = PendingIntent.getActivity(this, 0, showIntent, flags);
+
+        Intent answerIntent = buildMainActivityCallIntent(
+                "com.dialbridge.app.ACTION_ANSWER_CALL",
+                from,
+                callerLabel,
+                calleeId,
+                isRandom
+        );
+        PendingIntent answerPendingIntent = PendingIntent.getActivity(this, 2, answerIntent, flags);
 
         Intent declineIntent = new Intent(this, CallNotificationReceiver.class);
         declineIntent.setAction(CallNotificationReceiver.ACTION_DECLINE);
+        declineIntent.putExtra("incoming_call_from", from != null ? from : "");
+        declineIntent.putExtra("incoming_call_name", callerLabel != null ? callerLabel : "");
+        declineIntent.putExtra("incoming_call_callee", calleeId != null ? calleeId : "");
+        declineIntent.putExtra("incoming_call_random", isRandom);
         PendingIntent declinePendingIntent = PendingIntent.getBroadcast(this, 1, declineIntent, flags);
 
         Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
@@ -141,8 +169,8 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
                 .setOngoing(true)
                 .setAutoCancel(true)
                 .setTimeoutAfter(35_000L)
-                .setContentIntent(answerPendingIntent)
-                .setFullScreenIntent(answerPendingIntent, true)
+                .setContentIntent(showPendingIntent)
+                .setFullScreenIntent(showPendingIntent, true)
                 .addAction(0, "Decline", declinePendingIntent)
                 .addAction(0, "Answer", answerPendingIntent);
 

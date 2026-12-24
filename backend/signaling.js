@@ -493,7 +493,50 @@ function attachSignaling(io) {
     });
   });
 
-  return { onlineUsers, getOnlineStats };
+  function rejectCall({ to, from } = {}) {
+    if (!to && !from) return false;
+    let notified = false;
+
+    if (from) {
+      const pending = clearPendingIncomingCall(from);
+      if (pending) {
+        const pendingCallerSock = io.sockets.sockets.get(pending.callerSocketId);
+        if (pendingCallerSock && pendingCallerSock.data.peerPhone === from) {
+          pendingCallerSock.data.busy = false;
+          pendingCallerSock.data.peerPhone = null;
+        }
+        if (pendingCallerSock) {
+          pendingCallerSock.emit("call-rejected", { from });
+          notified = true;
+        }
+      }
+    }
+
+    const receiverId = from ? onlineUsers.get(from) : null;
+    const receiverSock = receiverId ? io.sockets.sockets.get(receiverId) : null;
+    if (receiverSock && (!to || receiverSock.data.peerPhone === to)) {
+      receiverSock.data.busy = false;
+      receiverSock.data.peerPhone = null;
+    }
+
+    if (to) {
+      const callerId = onlineUsers.get(to);
+      const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
+      if (callerSock && (!from || callerSock.data.peerPhone === from)) {
+        callerSock.data.busy = false;
+        callerSock.data.peerPhone = null;
+      }
+      if (callerId && !notified) {
+        io.to(callerId).emit("call-rejected", { from: from || null });
+        notified = true;
+      }
+    }
+
+    broadcastOnlineCount();
+    return notified;
+  }
+
+  return { onlineUsers, getOnlineStats, rejectCall };
 }
 
 module.exports = {

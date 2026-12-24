@@ -1,5 +1,6 @@
 package com.dialbridge.app;
 
+import android.content.Intent;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -25,6 +26,15 @@ public class MainActivity extends BridgeActivity {
                             | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
             );
         }
+
+        DialBridgePushPlugin.captureCallIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        DialBridgePushPlugin.captureCallIntent(intent);
     }
 
     @Override

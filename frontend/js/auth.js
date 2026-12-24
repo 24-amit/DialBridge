@@ -12,7 +12,7 @@ import { Store } from "./storage.js";
 import { switchTab } from "./ui.js";
 import { loadCallHistory } from "./history.js";
 import { enableDialpadKeyboard } from "./dialpad.js";
-import { setupSocketEvents } from "./socket.js";
+import { setupSocketEvents, handleNativeCallAction } from "./socket.js";
 import { cleanupCall } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
 import {
@@ -262,6 +262,32 @@ let sessionUnsubscribe = null;
 let activeUserStatusRef = null;
 let cachedFcmToken = null;
 let reconnectListenersBound = false;
+let nativeCallActionBound = false;
+
+function consumeAndHandleNativeCallAction() {
+    const pushPlugin = window.Capacitor?.Plugins?.DialBridgePush;
+    if (!pushPlugin || typeof pushPlugin.consumePendingCallAction !== "function") return;
+    pushPlugin.consumePendingCallAction()
+        .then((data) => {
+            if (data?.action) {
+                handleNativeCallAction(data);
+            }
+        })
+        .catch(() => {});
+}
+
+function bindNativeCallActionListeners() {
+    if (nativeCallActionBound || !isNativeAndroid()) return;
+    const pushPlugin = window.Capacitor?.Plugins?.DialBridgePush;
+    if (!pushPlugin || typeof pushPlugin.addListener !== "function") return;
+    nativeCallActionBound = true;
+
+    pushPlugin.addListener("callAction", (data) => {
+        if (!isLoggingOut && data?.action) {
+            handleNativeCallAction(data);
+        }
+    });
+}
 
 function registerFcmTokenIfReady() {
     if (isLoggingOut || !myNumber || !cachedFcmToken || !socket?.connected) return;
@@ -309,6 +335,7 @@ function bindReconnectListeners() {
     document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") {
             registerSocketAndPresence();
+            consumeAndHandleNativeCallAction();
         }
     });
 
@@ -450,9 +477,11 @@ export async function startApp() {
     });
 
     setupSocketEvents();
+    bindNativeCallActionListeners();
 
     // Request notification permission & register FCM token on Android for killed/Recents calls
     if (isNativeAndroid()) {
+        consumeAndHandleNativeCallAction();
         initNativePushAndGetToken().then((token) => {
             if (token && !isLoggingOut) {
                 cachedFcmToken = token;
