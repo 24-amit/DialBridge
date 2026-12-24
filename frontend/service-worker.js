@@ -1,4 +1,4 @@
-const CACHE_NAME = "dialbridge-v27";
+const CACHE_NAME = "dialbridge-v28";
 
 const urlsToCache = [
     "/",
@@ -27,6 +27,7 @@ const urlsToCache = [
 
     "/icons/logo.png",
     "/icons/icon-192.png",
+    "/icons/favicon-circle.png",
 
     "/offline.html"
 ];
