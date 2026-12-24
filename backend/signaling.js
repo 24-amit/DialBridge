@@ -18,8 +18,41 @@ function pickRandomCandidate(candidates, rng = Math.random) {
   return candidates[Math.min(index, candidates.length - 1)];
 }
 
+const MAX_MISSED_PER_USER = 20;
+const MISSED_TTL_MS = 24 * 60 * 60 * 1000;
+
 function attachSignaling(io) {
   const onlineUsers = new Map();
+  const pendingMissedCalls = new Map();
+
+  function queueMissedCall(to, entry) {
+    if (!to || !entry?.from || to === entry.from) return;
+    const now = Date.now();
+    const existing = (pendingMissedCalls.get(to) || []).filter(
+      (item) => now - item.ts < MISSED_TTL_MS
+    );
+    existing.push({
+      from: entry.from,
+      fromName: entry.fromName || null,
+      isRandom: Boolean(entry.isRandom),
+      ts: entry.ts || now,
+    });
+    if (existing.length > MAX_MISSED_PER_USER) {
+      existing.splice(0, existing.length - MAX_MISSED_PER_USER);
+    }
+    pendingMissedCalls.set(to, existing);
+  }
+
+  function flushMissedCalls(phone, socket) {
+    const now = Date.now();
+    const queued = (pendingMissedCalls.get(phone) || []).filter(
+      (item) => now - item.ts < MISSED_TTL_MS
+    );
+    pendingMissedCalls.delete(phone);
+    if (queued.length > 0) {
+      socket.emit("missed-calls", queued);
+    }
+  }
 
   function pruneAndGetOnlineEntries() {
     const entries = [];
@@ -123,10 +156,29 @@ function attachSignaling(io) {
       socket.data.peerPhone = null;
       onlineUsers.set(phone, socket.id);
       broadcastOnlineCount();
+      flushMissedCalls(phone, socket);
     });
 
     socket.on("get-online-users", () => {
       socket.emit("online-users-count", getOnlineStats());
+    });
+
+    socket.on("missed-call", ({ to, from, fromName } = {}) => {
+      const callerPhone = from || socket.data.phone;
+      if (!to || !callerPhone) return;
+      const resolvedCallerName = fromName || socket.data.displayName || null;
+      const receiverId = onlineUsers.get(to);
+      if (receiverId && io.sockets.sockets.get(receiverId)) {
+        io.to(receiverId).emit("missed-calls", [
+          { from: callerPhone, fromName: resolvedCallerName, isRandom: false, ts: Date.now() },
+        ]);
+      } else {
+        queueMissedCall(to, {
+          from: callerPhone,
+          fromName: resolvedCallerName,
+          isRandom: false,
+        });
+      }
     });
 
     socket.on("call-user", ({ to, from, fromName } = {}) => {
@@ -137,8 +189,15 @@ function attachSignaling(io) {
 
       const receiverId = onlineUsers.get(to);
       const receiverSock = receiverId ? io.sockets.sockets.get(receiverId) : null;
+      const callerPhone = from || socket.data.phone;
+      const resolvedCallerName = fromName || socket.data.displayName || null;
 
       if (!receiverSock) {
+        queueMissedCall(to, {
+          from: callerPhone,
+          fromName: resolvedCallerName,
+          isRandom: false,
+        });
         socket.emit("user-offline");
         return;
       }
@@ -148,8 +207,6 @@ function attachSignaling(io) {
         return;
       }
 
-      const callerPhone = from || socket.data.phone;
-      const resolvedCallerName = fromName || socket.data.displayName || null;
       setCallBusy(socket, callerPhone, receiverSock, to);
       broadcastOnlineCount();
 

@@ -29,7 +29,11 @@ import { resetUI, showCallScreen, updateOnlineUsersUI } from "./ui.js";
 import { handleForcedLogout } from "./auth.js";
 import { formatCaller } from "./firebase.js";
 import { startRingback, startRingtone, stopRingtones } from "./ringtone.js";
-import { showIncomingCallNotification, closeIncomingCallNotification } from "./notifications.js";
+import {
+    showIncomingCallNotification,
+    closeIncomingCallNotification,
+    showMissedCallNotification
+} from "./notifications.js";
 
 let resetTimeout = null;
 
@@ -64,6 +68,15 @@ export function setupSocketEvents() {
 
     socket.on("force-logout", (data) => {
         handleForcedLogout(data?.reason || "Your account was opened on another device");
+    });
+
+    socket.on("missed-calls", (calls) => {
+        if (!Array.isArray(calls) || calls.length === 0) return;
+        const formatted = calls.map((entry) => ({
+            ...entry,
+            displayLabel: entry.fromName || formatCaller(entry.from)
+        }));
+        showMissedCallNotification(formatted);
     });
 
     socket.on("random-call-matched", ({ to, toName } = {}) => {

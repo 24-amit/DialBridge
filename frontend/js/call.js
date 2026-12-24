@@ -129,7 +129,12 @@ window.makeCall = async () => {
         }
 
         if (!status?.online) {
-            alert("User is offline");
+            socket.emit("missed-call", {
+                to: target,
+                from: myNumber,
+                fromName: getMyDisplayName()
+            });
+            alert("User is offline (missed call notification queued)");
             return;
         }
 

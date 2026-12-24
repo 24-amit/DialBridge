@@ -220,4 +220,39 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     c.disconnect();
     legacy.disconnect();
   });
+
+  it("queues missed calls for offline users and delivers once on reconnect", async () => {
+    const caller = connectClient();
+    await wait(caller, "connect");
+    const cnt1 = waitMatching(caller, "online-users-count", (d) => d.count === 1);
+    caller.emit("register", { phone: "+915555555555", sessionId: "m1", displayName: "Caller One" });
+    await cnt1;
+
+    // Call offline user -> caller gets user-offline, backend queues missed call
+    const offP = wait(caller, "user-offline");
+    caller.emit("call-user", { to: "+916666666666", from: "+915555555555", fromName: "Caller One" });
+    await offP;
+
+    // Offline user reconnects -> receives missed-calls once
+    const receiver = connectClient();
+    await wait(receiver, "connect");
+    const missedP = wait(receiver, "missed-calls");
+    receiver.emit("register", { phone: "+916666666666", sessionId: "m2", displayName: "Receiver" });
+    const missed = await missedP;
+    assert.equal(missed.length, 1);
+    assert.equal(missed[0].from, "+915555555555");
+    assert.equal(missed[0].fromName, "Caller One");
+
+    // Re-registering does not duplicate the flushed missed call
+    let duplicated = false;
+    const dupHandler = () => { duplicated = true; };
+    receiver.on("missed-calls", dupHandler);
+    receiver.emit("register", { phone: "+916666666666", sessionId: "m2", displayName: "Receiver" });
+    await new Promise((r) => setTimeout(r, 150));
+    receiver.off("missed-calls", dupHandler);
+    assert.equal(duplicated, false);
+
+    caller.disconnect();
+    receiver.disconnect();
+  });
 });
