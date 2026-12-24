@@ -23,6 +23,7 @@ public class DialBridgeAudioPlugin extends Plugin {
 
     public static volatile boolean isCallAudioActive = false;
 
+    private final Object ringbackLock = new Object();
     private AudioFocusRequest focusRequest;
     private Thread ringbackThread;
     private final AtomicBoolean ringbackPlaying = new AtomicBoolean(false);
@@ -126,20 +127,22 @@ public class DialBridgeAudioPlugin extends Plugin {
 
     private void stopRingbackInternal() {
         ringbackPlaying.set(false);
-        AudioTrack track = activeRingbackTrack;
-        if (track != null) {
-            try {
-                track.pause();
-                track.flush();
-                track.stop();
-                track.release();
-            } catch (Exception ignored) {
+        Thread oldThread;
+        synchronized (ringbackLock) {
+            AudioTrack track = activeRingbackTrack;
+            if (track != null) {
+                try {
+                    track.pause();
+                    track.flush();
+                } catch (Exception ignored) {
+                }
             }
-            activeRingbackTrack = null;
-        }
-        if (ringbackThread != null) {
-            ringbackThread.interrupt();
+            oldThread = ringbackThread;
             ringbackThread = null;
+        }
+        // Only the ringback worker thread calls stop()/release() in its finally block
+        if (oldThread != null) {
+            oldThread.interrupt();
         }
     }
 
@@ -185,7 +188,7 @@ public class DialBridgeAudioPlugin extends Plugin {
             stopRingbackInternal();
             ringbackPlaying.set(true);
 
-            ringbackThread = new Thread(() -> {
+            Thread worker = new Thread(() -> {
                 final int sampleRate = 16000;
                 final short[] tonePcm = buildRingbackPcm(sampleRate);
                 final short[] silencePcm = new short[(int) (sampleRate * 2.3)];
@@ -214,36 +217,51 @@ public class DialBridgeAudioPlugin extends Plugin {
                             AudioTrack.MODE_STREAM,
                             AudioManager.AUDIO_SESSION_ID_GENERATE
                     );
-                    activeRingbackTrack = track;
-                    track.play();
+                    synchronized (ringbackLock) {
+                        if (!ringbackPlaying.get()) {
+                            track.release();
+                            return;
+                        }
+                        activeRingbackTrack = track;
+                        track.play();
+                    }
 
                     while (ringbackPlaying.get() && !Thread.currentThread().isInterrupted()) {
-                        track.write(tonePcm, 0, tonePcm.length);
-                        if (!ringbackPlaying.get()) break;
+                        int written = track.write(tonePcm, 0, tonePcm.length);
+                        if (written < 0 || !ringbackPlaying.get()) break;
                         // Write silence in chunks so stopRingback interrupts immediately
                         int offset = 0;
                         int chunk = sampleRate / 10;
                         while (offset < silencePcm.length && ringbackPlaying.get() && !Thread.currentThread().isInterrupted()) {
                             int toWrite = Math.min(chunk, silencePcm.length - offset);
-                            track.write(silencePcm, offset, toWrite);
+                            int sw = track.write(silencePcm, offset, toWrite);
+                            if (sw < 0) break;
                             offset += toWrite;
                         }
                     }
                 } catch (Exception ignored) {
                 } finally {
-                    if (track != null) {
-                        try {
-                            track.stop();
-                            track.release();
-                        } catch (Exception ignored) {
+                    synchronized (ringbackLock) {
+                        if (activeRingbackTrack == track) {
+                            activeRingbackTrack = null;
                         }
-                    }
-                    if (activeRingbackTrack == track) {
-                        activeRingbackTrack = null;
+                        if (track != null) {
+                            try {
+                                track.stop();
+                            } catch (Exception ignored) {
+                            }
+                            try {
+                                track.release();
+                            } catch (Exception ignored) {
+                            }
+                        }
                     }
                 }
             }, "DialBridgeRingback");
-            ringbackThread.start();
+            synchronized (ringbackLock) {
+                ringbackThread = worker;
+            }
+            worker.start();
             call.resolve();
         });
     }

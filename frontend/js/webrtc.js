@@ -56,132 +56,171 @@ function enforceAndroidAudioRoute() {
     }
 }
 
-export async function startWebRTC(isCaller) {
-    if (peer) cleanupCall();
+let startWebRTCPromise = null;
 
-    // Preserve user's chosen speaker preference (defaults to OFF before calling/answering)
-    const activeSpeaker = Boolean(isSpeakerOn);
-    const speakerBtn = document.getElementById("speakerBtn");
-    const speakerSvg = speakerBtn?.querySelector("svg");
-    if (speakerBtn) {
-        speakerBtn.style.background = activeSpeaker ? "#22c55e" : "";
-        speakerBtn.setAttribute("aria-pressed", activeSpeaker ? "true" : "false");
-    }
-    if (speakerSvg) {
-        speakerSvg.style.color = activeSpeaker ? "white" : "var(--color-text-muted)";
-    }
+function markConnected(pc) {
+    if (peer !== pc) return;
+    stopRingtones();
+    closeIncomingCallNotification();
     enforceAndroidAudioRoute();
+    if (!callStartTime) {
+        setCallStartTime(Date.now());
+        startTimer();
+    }
+}
 
-    try {
-        const pc = new RTCPeerConnection({
-            iceServers: ICE_SERVERS
-        });
-        setPeer(pc);
+export async function startWebRTC(isCaller) {
+    if (startWebRTCPromise) {
+        return startWebRTCPromise;
+    }
 
-        let stream;
-        try {
-            stream = await navigator.mediaDevices.getUserMedia({
-                audio: true
-            });
-        } catch (err) {
-            alert("Microphone permission denied");
-            cleanupCall();
-            return false;
+    const promise = (async () => {
+        if (peer) cleanupCall();
+        setIsRemoteSet(false);
+        setIceQueue([]);
+
+        // Preserve user's chosen speaker preference (defaults to OFF before calling/answering)
+        const activeSpeaker = Boolean(isSpeakerOn);
+        const speakerBtn = document.getElementById("speakerBtn");
+        const speakerSvg = speakerBtn?.querySelector("svg");
+        if (speakerBtn) {
+            speakerBtn.style.background = activeSpeaker ? "#22c55e" : "";
+            speakerBtn.setAttribute("aria-pressed", activeSpeaker ? "true" : "false");
         }
-
-        if (peer !== pc) {
-            stream.getTracks().forEach(t => t.stop());
-            return false;
+        if (speakerSvg) {
+            speakerSvg.style.color = activeSpeaker ? "white" : "var(--color-text-muted)";
         }
-
-        setLocalStream(stream);
-
-        // Re-assert earpiece route AFTER getUserMedia because Chromium may switch to speaker
         enforceAndroidAudioRoute();
 
-        stream.getTracks().forEach(track => {
-            pc.addTrack(track, stream);
-        });
+        try {
+            const pc = new RTCPeerConnection({
+                iceServers: ICE_SERVERS
+            });
+            setPeer(pc);
 
-        pc.ontrack = async (event) => {
-            if (peer !== pc) return;
-
-            const audio = document.getElementById("remoteAudio");
-            if (!audio) return;
-
-            audio.srcObject = event.streams[0];
-            audio.volume = 1;
-
+            let stream;
             try {
-                await audio.play();
-            } catch (err) {
-                console.log(err);
-            }
-
-            // Re-assert earpiece route AFTER remote audio starts playing
-            enforceAndroidAudioRoute();
-        };
-
-        pc.onicecandidate = (event) => {
-            if (peer !== pc) return;
-
-            const target = currentCallUser || caller;
-            if (event.candidate && socket && target) {
-                socket.emit("ice-candidate", {
-                    to: target,
-                    candidate: event.candidate
+                stream = await navigator.mediaDevices.getUserMedia({
+                    audio: true
                 });
+            } catch (err) {
+                alert("Microphone permission denied");
+                cleanupCall();
+                return false;
             }
-        };
 
-        pc.onconnectionstatechange = () => {
-            if (peer !== pc) return;
+            if (peer !== pc) {
+                stream.getTracks().forEach(t => t.stop());
+                return false;
+            }
 
-            if (pc.connectionState === "connected") {
-                stopRingtones();
-                closeIncomingCallNotification();
+            setLocalStream(stream);
+
+            // Re-assert earpiece route AFTER getUserMedia because Chromium may switch to speaker
+            enforceAndroidAudioRoute();
+
+            stream.getTracks().forEach(track => {
+                pc.addTrack(track, stream);
+            });
+
+            pc.ontrack = async (event) => {
+                if (peer !== pc) return;
+
+                const audio = document.getElementById("remoteAudio");
+                if (!audio) return;
+
+                audio.srcObject = event.streams[0];
+                audio.volume = 1;
+
+                try {
+                    await audio.play();
+                } catch (err) {
+                    console.log(err);
+                }
+
+                // Re-assert earpiece route AFTER remote audio starts playing
                 enforceAndroidAudioRoute();
-                if (!callStartTime) {
-                    setCallStartTime(Date.now());
-                    startTimer();
+            };
+
+            pc.onicecandidate = (event) => {
+                if (peer !== pc) return;
+
+                const target = currentCallUser || caller;
+                if (event.candidate && socket && target) {
+                    socket.emit("ice-candidate", {
+                        to: target,
+                        candidate: event.candidate
+                    });
+                }
+            };
+
+            pc.onconnectionstatechange = () => {
+                if (peer !== pc) return;
+
+                if (pc.connectionState === "connected") {
+                    markConnected(pc);
+                }
+
+                if (
+                    CALL_STATE !== "IDLE" &&
+                    (pc.connectionState === "closed" ||
+                        pc.connectionState === "failed")
+                ) {
+                    cleanupCall();
+                    stopTimer();
+                    resetUI();
+                    setCallState("IDLE");
+                }
+            };
+
+            pc.oniceconnectionstatechange = () => {
+                if (peer !== pc) return;
+
+                if (
+                    pc.iceConnectionState === "connected" ||
+                    pc.iceConnectionState === "completed"
+                ) {
+                    markConnected(pc);
+                }
+            };
+
+            if (isCaller) {
+                const offer = await pc.createOffer();
+                await pc.setLocalDescription(offer);
+
+                const target = currentCallUser || caller;
+                if (socket && target) {
+                    socket.emit("offer", {
+                        to: target,
+                        offer
+                    });
                 }
             }
 
-            if (
-                CALL_STATE !== "IDLE" &&
-                (pc.connectionState === "closed" ||
-                    pc.connectionState === "failed")
-            ) {
-                cleanupCall();
-                stopTimer();
-                resetUI();
-                setCallState("IDLE");
-            }
-        };
+            return true;
 
-        if (isCaller) {
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-
-            const target = currentCallUser || caller;
-            if (socket && target) {
-                socket.emit("offer", {
-                    to: target,
-                    offer
-                });
-            }
+        } catch (err) {
+            console.error("WebRTC error:", err);
+            cleanupCall();
+            return false;
         }
+    })();
 
-        return true;
-
-    } catch (err) {
-        console.error("WebRTC error:", err);
-        cleanupCall();
-        return false;
+    startWebRTCPromise = promise;
+    try {
+        return await promise;
+    } finally {
+        if (startWebRTCPromise === promise) {
+            startWebRTCPromise = null;
+        }
     }
 }
 
 export async function handleOffer(offer) {
+    // Wait for any in-flight startWebRTC() so local audio tracks are added BEFORE answering
+    if (startWebRTCPromise) {
+        await startWebRTCPromise;
+    }
     if (!peer) {
         const started = await startWebRTC(false);
         if (!started || !peer) return;
@@ -206,6 +245,9 @@ export async function handleOffer(offer) {
 }
 
 export async function handleAnswer(answer) {
+    if (startWebRTCPromise) {
+        await startWebRTCPromise;
+    }
     if (!peer) return;
 
     const activePeer = peer;

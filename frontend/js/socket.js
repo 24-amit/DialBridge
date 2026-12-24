@@ -14,10 +14,13 @@ import {
     setCurrentCallUserName,
     setCallStartTime,
     caller,
+    SESSION_ID,
     setOnlineUsersCount,
     setAvailableUsersCount,
     isSpeakerOn
 } from "./state.js";
+
+import { Store } from "./storage.js";
 
 import {
     cleanupCall,
@@ -333,6 +336,13 @@ export async function handleNativeCallAction(data) {
             alert("Could not connect to server to answer the call");
             return;
         }
+
+        // Guarantee server has mapped this socket to myNumber before call-accepted fires
+        socket.emit("register", {
+            phone: myNumber,
+            sessionId: SESSION_ID,
+            displayName: Store.getItem("userDisplayName") || formatCaller(myNumber)
+        });
 
         if (CALL_STATE !== "IN_CALL" && typeof window.acceptCall === "function") {
             await window.acceptCall();

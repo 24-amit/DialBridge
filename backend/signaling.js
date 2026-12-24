@@ -392,10 +392,19 @@ function attachSignaling(io) {
       }).catch(() => {});
     });
 
-    socket.on("call-accepted", ({ to } = {}) => {
-      const caller = onlineUsers.get(to);
-      if (caller) {
-        io.to(caller).emit("call-accepted");
+    socket.on("call-accepted", ({ to, from } = {}) => {
+      const receiverPhone = from || socket.data.phone;
+      if (receiverPhone) {
+        clearPendingIncomingCall(receiverPhone);
+      }
+      const callerId = onlineUsers.get(to);
+      const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
+      if (callerSock && receiverPhone) {
+        setCallBusy(callerSock, to, socket, receiverPhone);
+        broadcastOnlineCount();
+      }
+      if (callerId) {
+        io.to(callerId).emit("call-accepted");
       }
     });
 
