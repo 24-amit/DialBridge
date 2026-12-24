@@ -27,8 +27,12 @@ function createServer() {
   });
 
   // FCM push configuration diagnostic endpoint (no secrets exposed)
-  app.get("/push-status", (req, res) => {
-    res.json(getPushDiagnostics());
+  app.get("/push-status", async (req, res) => {
+    try {
+      res.json(await getPushDiagnostics());
+    } catch (err) {
+      res.status(500).json({ fcmEnabled: false, error: err.message });
+    }
   });
 
   // Root route
