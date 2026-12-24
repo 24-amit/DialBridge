@@ -297,10 +297,8 @@ function registerSocketAndPresence() {
             online: true,
             lastSeen: Date.now()
         }).catch(() => {});
-        onDisconnect(activeUserStatusRef).set({
-            online: false,
-            lastSeen: Date.now()
-        }).catch?.(() => {});
+        // Keep user online in RTDB until explicit Logout (cancel any old onDisconnect hook)
+        onDisconnect(activeUserStatusRef).cancel().catch?.(() => {});
     }
 }
 
@@ -487,10 +485,8 @@ export async function startApp() {
             }
         });
 
-        onDisconnect(userStatusRef).set({
-            online: false,
-            lastSeen: Date.now()
-        });
+        // Stay online in RTDB even if the tab/app closes; only explicit Logout sets online: false
+        onDisconnect(userStatusRef).cancel().catch?.(() => {});
 
         if (presenceInterval) {
             clearInterval(presenceInterval);
@@ -498,6 +494,7 @@ export async function startApp() {
         presenceInterval = setInterval(() => {
             if (isLoggingOut) return;
             update(userStatusRef, {
+                online: true,
                 lastSeen: Date.now()
             }).catch(() => {});
         }, 30000);
