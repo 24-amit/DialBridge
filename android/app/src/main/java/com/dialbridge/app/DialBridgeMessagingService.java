@@ -45,8 +45,14 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         // If the app UI is already open in foreground, Socket.IO shows the full-screen overlay directly
         if (MainActivity.isForeground) return;
 
-        String from = data.get("from");
-        String fromName = data.get("fromName");
+        String from = data.get("callerId");
+        if (from == null || from.isEmpty()) {
+            from = data.get("from");
+        }
+        String fromName = data.get("callerName");
+        if (fromName == null || fromName.isEmpty()) {
+            fromName = data.get("fromName");
+        }
         boolean isRandom = "true".equals(data.get("isRandom"));
         String callerLabel = (fromName != null && !fromName.isEmpty())
                 ? fromName
@@ -114,7 +120,11 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             flags |= PendingIntent.FLAG_IMMUTABLE;
         }
-        PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, fullScreenIntent, flags);
+        PendingIntent answerPendingIntent = PendingIntent.getActivity(this, 0, fullScreenIntent, flags);
+
+        Intent declineIntent = new Intent(this, CallNotificationReceiver.class);
+        declineIntent.setAction(CallNotificationReceiver.ACTION_DECLINE);
+        PendingIntent declinePendingIntent = PendingIntent.getBroadcast(this, 1, declineIntent, flags);
 
         Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
         String title = isRandom ? "Incoming Random Call" : "Incoming DialBridge Call";
@@ -131,9 +141,10 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
                 .setOngoing(true)
                 .setAutoCancel(true)
                 .setTimeoutAfter(35_000L)
-                .setContentIntent(pendingIntent)
-                .setFullScreenIntent(pendingIntent, true)
-                .addAction(0, "Answer", pendingIntent);
+                .setContentIntent(answerPendingIntent)
+                .setFullScreenIntent(answerPendingIntent, true)
+                .addAction(0, "Decline", declinePendingIntent)
+                .addAction(0, "Answer", answerPendingIntent);
 
         manager.notify(INCOMING_CALL_NOTIFICATION_ID, builder.build());
     }

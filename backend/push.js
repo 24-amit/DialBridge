@@ -161,8 +161,8 @@ async function sendIncomingCallPush({ token, to, from, fromName, isRandom = fals
       },
       data: {
         type: "incoming_call",
-        from: String(from || ""),
-        fromName: String(fromName || ""),
+        callerId: String(from || ""),
+        callerName: String(fromName || ""),
         isRandom: isRandom ? "true" : "false",
         ts: String(Date.now()),
       },

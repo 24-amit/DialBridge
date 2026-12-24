@@ -30,6 +30,14 @@
             </intent-filter>
         </service>
 
+        <receiver
+            android:name=".CallNotificationReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.dialbridge.app.ACTION_DECLINE_CALL" />
+            </intent-filter>
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
