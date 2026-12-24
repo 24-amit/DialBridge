@@ -4,6 +4,8 @@ import { getFirestore } from "https://www.gstatic.com/firebasejs/10.12.2/firebas
 
 import { getDatabase } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
+import { getAuth, GoogleAuthProvider } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
 const firebaseConfig = {
     apiKey: "AIzaSyBelJ_nwJMnrrxjcLf8L9-a7_9CjJaOBK8",
     authDomain: "dialbridge-app.firebaseapp.com",
@@ -21,6 +23,21 @@ export const db = getFirestore(app);
 
 export const rtdb = getDatabase(app);
 
+export const auth = getAuth(app);
+
+export const googleProvider = new GoogleAuthProvider();
+
 export const formatPhone = (num) => {
     return num ? num.replace(/^\+91\s?/, "") : "";
+};
+
+export const formatCaller = (id) => {
+    if (!id) return "";
+    if (String(id).startsWith("guest_")) {
+        return `Guest ${String(id).slice(6)}`;
+    }
+    if (String(id).startsWith("google_")) {
+        return "Google User";
+    }
+    return "+91 " + formatPhone(id);
 };

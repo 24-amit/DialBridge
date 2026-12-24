@@ -169,6 +169,21 @@ describe("Frontend Helper Unit Tests", () => {
     assert.equal(formatPhone(null), "");
   });
 
+  it("formatCaller formats phone, guest, and google IDs cleanly", () => {
+    const formatPhone = loadFunctionFromModule("firebase.js", "formatPhone");
+    const src = fs.readFileSync(path.join(JS_DIR, "firebase.js"), "utf8");
+    const match = src.match(/export const formatCaller = [\s\S]*?\n\};/);
+    assert.ok(match, "Missing formatCaller");
+    const formatCaller = new Function(
+      "formatPhone",
+      `${match[0].replace("export ", "")}; return formatCaller;`
+    )(formatPhone);
+    assert.equal(formatCaller("+919876543210"), "+91 9876543210");
+    assert.equal(formatCaller("guest_123456"), "Guest 123456");
+    assert.equal(formatCaller("google_abc123"), "Google User");
+    assert.equal(formatCaller(""), "");
+  });
+
   it("state.js manages session, call, and online-count state", async () => {
     const stateSrc = fs.readFileSync(path.join(JS_DIR, "state.js"), "utf8");
     const dataUrl = `data:text/javascript;base64,${Buffer.from(stateSrc, "utf8").toString("base64")}`;

@@ -46,6 +46,10 @@ body.platform-android .error {
     margin-top: var(--space-2);
 }
 
+body.platform-android .auth-divider {
+    margin: var(--space-3) 0;
+}
+
 /* Hide APK download button inside the already-installed Android app */
 body.platform-android .install-apk-btn {
     display: none !important;

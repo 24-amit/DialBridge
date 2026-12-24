@@ -1,4 +1,4 @@
-import { formatPhone } from "./firebase.js";
+import { formatCaller } from "./firebase.js";
 
 import {
     currentCallUser,
@@ -77,7 +77,7 @@ export function showCallScreen(status) {
     if (user) {
         generateAvatar(user);
         document.getElementById("callUser").innerText =
-            "+91 " + formatPhone(user);
+            formatCaller(user);
     }
 
     document.getElementById("remoteMuteIndicator").style.display = "none";

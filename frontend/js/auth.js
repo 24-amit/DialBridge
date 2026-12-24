@@ -26,8 +26,17 @@ import {
 
 import {
     rtdb,
-    formatPhone
+    auth,
+    googleProvider,
+    formatPhone,
+    formatCaller
 } from "./firebase.js";
+
+import {
+    signInWithPopup,
+    signInAnonymously,
+    signOut
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
 window.sendOTP = () => {
     let phone = document.getElementById('phone').value.trim().replace(/\D/g, "");
@@ -78,6 +87,68 @@ window.verifyOTP = async () => {
         message.innerText = error.message;
         message.className = "error";
     }
+};
+
+window.loginWithGoogle = async () => {
+    const message = document.getElementById("msg");
+    message.innerText = "Signing in with Google...";
+    message.className = "";
+
+    try {
+        const result = await signInWithPopup(auth, googleProvider);
+        const user = result.user;
+        const safeId = "google_" + user.uid.slice(0, 12);
+        const displayName = user.displayName || user.email || "Google User";
+
+        setMyNumber(safeId);
+        Store.setItem("userNumber", safeId);
+        Store.setItem("userDisplayName", displayName);
+        Store.setItem("userAuthType", "google");
+
+        message.innerText = "Google Login Successful";
+        message.className = "success";
+
+        setTimeout(() => {
+            startApp();
+        }, 150);
+    } catch (error) {
+        console.error("Google sign-in failed:", error);
+        if (error?.code === "auth/operation-not-allowed") {
+            message.innerText = "Enable Google Sign-In in Firebase Console → Authentication";
+        } else if (error?.code === "auth/popup-closed-by-user") {
+            message.innerText = "Google sign-in cancelled";
+        } else {
+            message.innerText = error?.message || "Google sign-in failed";
+        }
+        message.className = "error";
+    }
+};
+
+window.loginAsGuest = async () => {
+    const message = document.getElementById("msg");
+    message.innerText = "Signing in as Guest...";
+    message.className = "";
+
+    let guestId;
+    try {
+        const result = await signInAnonymously(auth);
+        guestId = "guest_" + result.user.uid.slice(0, 6);
+    } catch (error) {
+        console.warn("Firebase anonymous auth unavailable, using local guest ID:", error?.code || error);
+        guestId = "guest_" + Math.floor(100000 + Math.random() * 900000);
+    }
+
+    setMyNumber(guestId);
+    Store.setItem("userNumber", guestId);
+    Store.setItem("userDisplayName", formatCaller(guestId));
+    Store.setItem("userAuthType", "guest");
+
+    message.innerText = "Guest Login Successful";
+    message.className = "success";
+
+    setTimeout(() => {
+        startApp();
+    }, 150);
 };
 
 let presenceInterval = null;
@@ -131,6 +202,9 @@ export function handleForcedLogout(reason = "Your account was opened on another 
 
     Store.removeItem("userNumber");
     Store.removeItem("tempPhone");
+    Store.removeItem("userDisplayName");
+    Store.removeItem("userAuthType");
+    signOut(auth).catch(() => {});
     setMyNumber(null);
     disconnectSocketPermanently();
 
@@ -157,8 +231,11 @@ window.logout = async () => {
     }
 
     disconnectSocketPermanently();
+    signOut(auth).catch(() => {});
     Store.removeItem("userNumber");
     Store.removeItem("tempPhone");
+    Store.removeItem("userDisplayName");
+    Store.removeItem("userAuthType");
     setMyNumber(null);
     location.reload();
 };
@@ -174,7 +251,11 @@ export async function startApp() {
 
     switchTab("dialpad");
 
-    document.getElementById("userLabel").innerText = "You: +91 " + formatPhone(myNumber);
+    const savedDisplay = Store.getItem("userDisplayName");
+    const userLabelText = savedDisplay
+        ? `You: ${savedDisplay}`
+        : `You: +91 ${formatPhone(myNumber)}`;
+    document.getElementById("userLabel").innerText = userLabelText;
     document.getElementById('login').style.display = 'none';
     document.getElementById('app').style.display = 'block';
 

@@ -25,7 +25,7 @@ import {
 import { stopTimer } from "./timer.js";
 import { resetUI, showCallScreen, updateOnlineUsersUI } from "./ui.js";
 import { handleForcedLogout } from "./auth.js";
-import { formatPhone } from "./firebase.js";
+import { formatCaller } from "./firebase.js";
 
 let resetTimeout = null;
 
@@ -94,7 +94,7 @@ export function setupSocketEvents() {
         if (label) {
             label.innerText = data.isRandom ? "Incoming random call" : "Incoming call";
         }
-        document.getElementById('incomingNum').innerText = "+91 " + formatPhone(data.from);
+        document.getElementById('incomingNum').innerText = formatCaller(data.from);
         document.getElementById('incoming').style.display = 'block';
     });
 
