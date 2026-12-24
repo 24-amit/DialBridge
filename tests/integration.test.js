@@ -70,6 +70,12 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: "ok" });
 
+    const pushStatus = await fetch(`${baseUrl}/push-status`);
+    assert.equal(pushStatus.status, 200);
+    const pushData = await pushStatus.json();
+    assert.equal(typeof pushData.fcmEnabled, "boolean");
+    assert.equal(typeof pushData.hasEnvVar, "boolean");
+
     const home = await fetch(`${baseUrl}/`);
     assert.equal(home.status, 200);
     const html = await home.text();

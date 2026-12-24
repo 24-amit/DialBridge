@@ -4,7 +4,7 @@ const http = require("http");
 const { Server } = require("socket.io");
 const path = require("path");
 const { attachSignaling } = require("./signaling");
-const { initPushIfConfigured } = require("./push");
+const { initPushIfConfigured, getPushDiagnostics } = require("./push");
 
 function createServer() {
   const app = express();
@@ -24,6 +24,11 @@ function createServer() {
   // Health endpoint
   app.get("/health", (req, res) => {
     res.json({ status: "ok" });
+  });
+
+  // FCM push configuration diagnostic endpoint (no secrets exposed)
+  app.get("/push-status", (req, res) => {
+    res.json(getPushDiagnostics());
   });
 
   // Root route

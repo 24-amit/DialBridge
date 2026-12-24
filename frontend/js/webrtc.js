@@ -59,16 +59,16 @@ function enforceAndroidAudioRoute() {
 export async function startWebRTC(isCaller) {
     if (peer) cleanupCall();
 
-    // Always start calls with Speaker OFF (Android earpiece/headset, laptop default device)
-    setIsSpeakerOn(false);
+    // Preserve user's chosen speaker preference (defaults to OFF before calling/answering)
+    const activeSpeaker = Boolean(isSpeakerOn);
     const speakerBtn = document.getElementById("speakerBtn");
     const speakerSvg = speakerBtn?.querySelector("svg");
     if (speakerBtn) {
-        speakerBtn.style.background = "";
-        speakerBtn.setAttribute("aria-pressed", "false");
+        speakerBtn.style.background = activeSpeaker ? "#22c55e" : "";
+        speakerBtn.setAttribute("aria-pressed", activeSpeaker ? "true" : "false");
     }
     if (speakerSvg) {
-        speakerSvg.style.color = "var(--color-text-muted)";
+        speakerSvg.style.color = activeSpeaker ? "white" : "var(--color-text-muted)";
     }
     enforceAndroidAudioRoute();
 

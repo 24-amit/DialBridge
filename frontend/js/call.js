@@ -25,7 +25,7 @@ import {
     startWebRTC
 } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
-import { unlockAudio, startRingback, stopRingtones } from "./ringtone.js";
+import { unlockAudio, startRingback, stopRingtones, setRingbackSinkId } from "./ringtone.js";
 import { closeIncomingCallNotification } from "./notifications.js";
 
 import {
@@ -69,6 +69,22 @@ function updateSpeakerButtonUI(enabled) {
     }
 }
 
+function resetSpeakerDefault() {
+    setIsSpeakerOn(false);
+    updateSpeakerButtonUI(false);
+    const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
+    if (nativeAudio && typeof nativeAudio.setSpeakerphone === "function") {
+        nativeAudio.setSpeakerphone({ enabled: false }).catch(() => {});
+    }
+    setRingbackSinkId("default").catch(() => {});
+}
+
+function prepareOutgoingAudio() {
+    resetSpeakerDefault();
+    unlockAudio();
+    startRingback(false);
+}
+
 window.makeDirectCall = (targetId, targetName = null) => {
     if (CALL_STATE !== "IDLE") return;
     if (!targetId) return;
@@ -94,8 +110,7 @@ window.makeDirectCall = (targetId, targetName = null) => {
         fromName: getMyDisplayName()
     });
 
-    unlockAudio();
-    startRingback();
+    prepareOutgoingAudio();
     showCallScreen("Calling...");
 };
 
@@ -128,16 +143,6 @@ window.makeCall = async () => {
             return;
         }
 
-        if (!status?.online) {
-            socket.emit("missed-call", {
-                to: target,
-                from: myNumber,
-                fromName: getMyDisplayName()
-            });
-            alert("User is offline (missed call notification queued)");
-            return;
-        }
-
         setCallStartTime(null);
         setCurrentCallUser(target);
         setCurrentCallUserName(formatCaller(target));
@@ -149,8 +154,7 @@ window.makeCall = async () => {
             fromName: getMyDisplayName()
         });
 
-        unlockAudio();
-        startRingback();
+        prepareOutgoingAudio();
         showCallScreen("Calling...");
 
     } catch (err) {
@@ -177,8 +181,7 @@ window.makeRandomCall = () => {
 
     setCallStartTime(null);
     setCallState("CALLING");
-    unlockAudio();
-    startRingback();
+    prepareOutgoingAudio();
     showCallScreen("Finding random user...");
 
     socket.emit("random-call", {
@@ -200,6 +203,7 @@ window.acceptCall = async () => {
     unlockAudio();
     stopRingtones();
     closeIncomingCallNotification();
+    resetSpeakerDefault();
 
     document.getElementById('incoming').style.display = 'none';
     showCallScreen("Connecting...");
@@ -389,27 +393,36 @@ window.toggleSpeaker = async () => {
     //    - Speaker OFF -> OS default output device ("default")
     //    - Speaker ON  -> physical laptop speakers
     try {
+        let targetSink = "default";
         if (
             typeof audio.setSinkId === "function" &&
             navigator.mediaDevices?.enumerateDevices
         ) {
             if (!nextSpeaker) {
                 // Return to the laptop's default output device
+                targetSink = "default";
                 if (audio.sinkId && audio.sinkId !== "default") {
                     await audio.setSinkId("default");
                 }
             } else {
                 const devices = await navigator.mediaDevices.enumerateDevices();
                 const { speakerId } = pickAudioOutputDevices(devices);
-                if (speakerId && audio.sinkId !== speakerId) {
-                    await audio.setSinkId(speakerId);
+                if (speakerId) {
+                    targetSink = speakerId;
+                    if (audio.sinkId !== speakerId) {
+                        await audio.setSinkId(speakerId);
+                    }
                 }
             }
         }
+        await setRingbackSinkId(targetSink);
+
         // Resume playback cleanly after switching output sink on desktop Chrome
-        audio.muted = false;
-        audio.volume = 1;
-        await audio.play().catch(() => {});
+        if (audio.srcObject) {
+            audio.muted = false;
+            audio.volume = 1;
+            await audio.play().catch(() => {});
+        }
 
         setIsSpeakerOn(nextSpeaker);
         updateSpeakerButtonUI(nextSpeaker);

@@ -4,7 +4,9 @@ import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
+import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioTrack;
 import android.os.Build;
 
 import com.getcapacitor.JSObject;
@@ -14,11 +16,15 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "DialBridgeAudio")
 public class DialBridgeAudioPlugin extends Plugin {
 
     private AudioFocusRequest focusRequest;
+    private Thread ringbackThread;
+    private final AtomicBoolean ringbackPlaying = new AtomicBoolean(false);
+    private volatile AudioTrack activeRingbackTrack;
 
     private void requestVoiceFocus(AudioManager audioManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -112,6 +118,136 @@ public class DialBridgeAudioPlugin extends Plugin {
         return routed || true;
     }
 
+    private void stopRingbackInternal() {
+        ringbackPlaying.set(false);
+        AudioTrack track = activeRingbackTrack;
+        if (track != null) {
+            try {
+                track.pause();
+                track.flush();
+                track.stop();
+                track.release();
+            } catch (Exception ignored) {
+            }
+            activeRingbackTrack = null;
+        }
+        if (ringbackThread != null) {
+            ringbackThread.interrupt();
+            ringbackThread = null;
+        }
+    }
+
+    private short[] buildRingbackPcm(int sampleRate) {
+        int onSamples = (int) (sampleRate * 1.2);
+        int fadeSamples = (int) (sampleRate * 0.04);
+        short[] pcm = new short[onSamples];
+        double amplitude = 0.22 * Short.MAX_VALUE;
+        for (int i = 0; i < onSamples; i++) {
+            double t = (double) i / sampleRate;
+            double sample = 0.5 * (Math.sin(2.0 * Math.PI * 440.0 * t)
+                    + Math.sin(2.0 * Math.PI * 480.0 * t));
+            double env = 1.0;
+            if (i < fadeSamples) {
+                env = (double) i / fadeSamples;
+            } else if (i > onSamples - fadeSamples) {
+                env = (double) (onSamples - i) / fadeSamples;
+            }
+            pcm[i] = (short) Math.max(Short.MIN_VALUE, Math.min(Short.MAX_VALUE, sample * env * amplitude));
+        }
+        return pcm;
+    }
+
+    @PluginMethod
+    public void startRingback(PluginCall call) {
+        boolean speakerOn = Boolean.TRUE.equals(call.getBoolean("speaker", false));
+        Context context = getContext();
+        AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+
+        bridge.executeOnMainThread(() -> {
+            if (audioManager != null) {
+                try {
+                    applyRoute(audioManager, speakerOn);
+                } catch (Exception ignored) {
+                }
+            }
+
+            if (ringbackPlaying.get()) {
+                call.resolve();
+                return;
+            }
+
+            stopRingbackInternal();
+            ringbackPlaying.set(true);
+
+            ringbackThread = new Thread(() -> {
+                final int sampleRate = 16000;
+                final short[] tonePcm = buildRingbackPcm(sampleRate);
+                final short[] silencePcm = new short[(int) (sampleRate * 2.3)];
+                final int minBuf = AudioTrack.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                );
+                final int bufferSize = Math.max(minBuf, sampleRate / 2);
+
+                AudioTrack track = null;
+                try {
+                    AudioAttributes attrs = new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build();
+                    AudioFormat format = new AudioFormat.Builder()
+                            .setSampleRate(sampleRate)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build();
+                    track = new AudioTrack(
+                            attrs,
+                            format,
+                            bufferSize,
+                            AudioTrack.MODE_STREAM,
+                            AudioManager.AUDIO_SESSION_ID_GENERATE
+                    );
+                    activeRingbackTrack = track;
+                    track.play();
+
+                    while (ringbackPlaying.get() && !Thread.currentThread().isInterrupted()) {
+                        track.write(tonePcm, 0, tonePcm.length);
+                        if (!ringbackPlaying.get()) break;
+                        // Write silence in chunks so stopRingback interrupts immediately
+                        int offset = 0;
+                        int chunk = sampleRate / 10;
+                        while (offset < silencePcm.length && ringbackPlaying.get() && !Thread.currentThread().isInterrupted()) {
+                            int toWrite = Math.min(chunk, silencePcm.length - offset);
+                            track.write(silencePcm, offset, toWrite);
+                            offset += toWrite;
+                        }
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    if (track != null) {
+                        try {
+                            track.stop();
+                            track.release();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    if (activeRingbackTrack == track) {
+                        activeRingbackTrack = null;
+                    }
+                }
+            }, "DialBridgeRingback");
+            ringbackThread.start();
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void stopRingback(PluginCall call) {
+        stopRingbackInternal();
+        call.resolve();
+    }
+
     @PluginMethod
     public void setSpeakerphone(PluginCall call) {
         boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false));
@@ -137,6 +273,7 @@ public class DialBridgeAudioPlugin extends Plugin {
 
     @PluginMethod
     public void resetAudio(PluginCall call) {
+        stopRingbackInternal();
         Context context = getContext();
         AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
 
@@ -154,5 +291,11 @@ public class DialBridgeAudioPlugin extends Plugin {
             }
             call.resolve();
         });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        stopRingbackInternal();
+        super.handleOnDestroy();
     }
 }

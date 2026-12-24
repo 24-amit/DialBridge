@@ -23,10 +23,47 @@ const MISSED_TTL_MS = 24 * 60 * 60 * 1000;
 
 const { saveFcmToken, sendIncomingCallPush } = require("./push");
 
+const PENDING_CALL_TTL_MS = 30 * 1000;
+
 function attachSignaling(io) {
   const onlineUsers = new Map();
   const pendingMissedCalls = new Map();
   const fcmTokens = new Map();
+  const pendingIncomingCalls = new Map();
+
+  function clearPendingIncomingCall(to) {
+    const pending = pendingIncomingCalls.get(to);
+    if (!pending) return null;
+    clearTimeout(pending.timer);
+    pendingIncomingCalls.delete(to);
+    return pending;
+  }
+
+  function deliverPendingIncomingCall(phone, receiverSock) {
+    const pending = pendingIncomingCalls.get(phone);
+    if (!pending) return;
+
+    if (Date.now() - pending.ts > PENDING_CALL_TTL_MS) {
+      clearPendingIncomingCall(phone);
+      return;
+    }
+
+    const callerSock = io.sockets.sockets.get(pending.callerSocketId);
+    if (!callerSock || callerSock.data.peerPhone !== phone) {
+      clearPendingIncomingCall(phone);
+      return;
+    }
+
+    clearPendingIncomingCall(phone);
+    setCallBusy(callerSock, pending.from, receiverSock, phone);
+    broadcastOnlineCount();
+
+    receiverSock.emit("incoming-call", {
+      from: pending.from,
+      fromName: pending.fromName,
+      isRandom: Boolean(pending.isRandom),
+    });
+  }
 
   function queueMissedCall(to, entry) {
     if (!to || !entry?.from || to === entry.from) return;
@@ -160,6 +197,7 @@ function attachSignaling(io) {
       onlineUsers.set(phone, socket.id);
       broadcastOnlineCount();
       flushMissedCalls(phone, socket);
+      deliverPendingIncomingCall(phone, socket);
     });
 
     socket.on("register-fcm-token", ({ phone, token } = {}) => {
@@ -192,7 +230,7 @@ function attachSignaling(io) {
       }
     });
 
-    socket.on("call-user", ({ to, from, fromName } = {}) => {
+    socket.on("call-user", async ({ to, from, fromName } = {}) => {
       if (!to) {
         socket.emit("user-offline");
         return;
@@ -204,18 +242,79 @@ function attachSignaling(io) {
       const resolvedCallerName = fromName || socket.data.displayName || null;
 
       if (!receiverSock) {
-        queueMissedCall(to, {
-          from: callerPhone,
-          fromName: resolvedCallerName,
-          isRandom: false,
-        });
-        sendIncomingCallPush({
+        const pushSent = await sendIncomingCallPush({
           token: fcmTokens.get(to),
           to,
           from: callerPhone,
           fromName: resolvedCallerName,
           isRandom: false,
-        }).catch(() => {});
+        }).catch(() => false);
+
+        // Caller may have hung up or callee may have connected during async push send
+        if (!socket.connected) return;
+        const freshReceiverId = onlineUsers.get(to);
+        const freshReceiverSock = freshReceiverId ? io.sockets.sockets.get(freshReceiverId) : null;
+        if (freshReceiverSock) {
+          if (freshReceiverSock.data.busy) {
+            socket.emit("call-rejected", { from: to, reason: "busy" });
+            return;
+          }
+          setCallBusy(socket, callerPhone, freshReceiverSock, to);
+          broadcastOnlineCount();
+          socket.emit("call-ringing", {
+            to,
+            toName: freshReceiverSock.data.displayName || null,
+          });
+          freshReceiverSock.emit("incoming-call", {
+            from: callerPhone,
+            fromName: resolvedCallerName,
+            isRandom: false,
+          });
+          return;
+        }
+
+        if (pushSent) {
+          clearPendingIncomingCall(to);
+          setCallBusy(socket, callerPhone, null, to);
+          broadcastOnlineCount();
+
+          const timer = setTimeout(() => {
+            const stale = pendingIncomingCalls.get(to);
+            if (!stale || stale.callerSocketId !== socket.id) return;
+            pendingIncomingCalls.delete(to);
+            if (socket.data.peerPhone === to) {
+              socket.data.busy = false;
+              socket.data.peerPhone = null;
+              broadcastOnlineCount();
+            }
+            queueMissedCall(to, {
+              from: callerPhone,
+              fromName: resolvedCallerName,
+              isRandom: false,
+            });
+            if (socket.connected) {
+              socket.emit("user-offline");
+            }
+          }, PENDING_CALL_TTL_MS);
+
+          pendingIncomingCalls.set(to, {
+            from: callerPhone,
+            fromName: resolvedCallerName,
+            isRandom: false,
+            callerSocketId: socket.id,
+            ts: Date.now(),
+            timer,
+          });
+
+          socket.emit("call-ringing", { to, toName: null });
+          return;
+        }
+
+        queueMissedCall(to, {
+          from: callerPhone,
+          fromName: resolvedCallerName,
+          isRandom: false,
+        });
         socket.emit("user-offline");
         return;
       }
@@ -352,6 +451,9 @@ function attachSignaling(io) {
 
     socket.on("end-call", ({ to, from } = {}) => {
       const callerPhone = from || socket.data.phone;
+      if (to) clearPendingIncomingCall(to);
+      if (socket.data.peerPhone) clearPendingIncomingCall(socket.data.peerPhone);
+
       const receiverId = onlineUsers.get(to);
       const callerId = onlineUsers.get(callerPhone);
 
@@ -378,6 +480,9 @@ function attachSignaling(io) {
 
     socket.on("disconnect", () => {
       const phone = socket.data.phone;
+      if (socket.data.peerPhone) {
+        clearPendingIncomingCall(socket.data.peerPhone);
+      }
 
       // Only clean up onlineUsers if this socket is still the active one for that phone
       if (phone && onlineUsers.get(phone) === socket.id) {

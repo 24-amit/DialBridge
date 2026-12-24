@@ -14,7 +14,8 @@ import {
     setCurrentCallUserName,
     setCallStartTime,
     setOnlineUsersCount,
-    setAvailableUsersCount
+    setAvailableUsersCount,
+    isSpeakerOn
 } from "./state.js";
 
 import {
@@ -131,7 +132,7 @@ export function setupSocketEvents() {
         if (data?.toName) {
             setCurrentCallUserName(data.toName);
         }
-        startRingback();
+        startRingback(isSpeakerOn);
         showCallScreen("Ringing...");
     });
 

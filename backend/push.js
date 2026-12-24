@@ -1,6 +1,8 @@
 let messaging = null;
 let firestore = null;
 let initAttempted = false;
+let initError = null;
+let configuredProjectId = null;
 
 function initPushIfConfigured() {
   if (initAttempted) return;
@@ -24,10 +26,28 @@ function initPushIfConfigured() {
 
     messaging = admin.messaging();
     firestore = admin.firestore();
-    console.log("FCM push initialized for project:", serviceAccount.project_id);
+    configuredProjectId = serviceAccount.project_id || null;
+    initError = null;
+    console.log("FCM push initialized for project:", configuredProjectId);
   } catch (err) {
+    initError = err.message;
     console.error("Failed to initialize Firebase Admin for FCM:", err.message);
   }
+}
+
+function isPushConfigured() {
+  initPushIfConfigured();
+  return Boolean(messaging);
+}
+
+function getPushDiagnostics() {
+  initPushIfConfigured();
+  return {
+    fcmEnabled: Boolean(messaging),
+    hasEnvVar: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()),
+    projectId: configuredProjectId,
+    error: initError,
+  };
 }
 
 async function saveFcmToken(phone, token) {
@@ -43,6 +63,16 @@ async function saveFcmToken(phone, token) {
     );
   } catch (err) {
     console.error("Failed to persist FCM token:", err.message);
+  }
+}
+
+async function deleteFcmToken(phone) {
+  initPushIfConfigured();
+  if (!firestore || !phone) return;
+  try {
+    await firestore.collection("fcm_tokens").doc(phone).delete();
+  } catch (err) {
+    console.error("Failed to delete stale FCM token:", err.message);
   }
 }
 
@@ -64,7 +94,10 @@ async function sendIncomingCallPush({ token, to, from, fromName, isRandom = fals
   if (!messaging || !to) return false;
 
   const targetToken = token || (await getStoredFcmToken(to));
-  if (!targetToken) return false;
+  if (!targetToken) {
+    console.warn(`FCM push skipped for ${to}: no registered device token`);
+    return false;
+  }
 
   try {
     await messaging.send({
@@ -81,15 +114,24 @@ async function sendIncomingCallPush({ token, to, from, fromName, isRandom = fals
         ts: String(Date.now()),
       },
     });
+    console.log(`FCM incoming call push sent to ${to}`);
     return true;
   } catch (err) {
-    console.error("FCM incoming call push failed:", err.message);
+    console.error(`FCM incoming call push failed for ${to}:`, err.code || err.message);
+    if (
+      err.code === "messaging/registration-token-not-registered" ||
+      err.code === "messaging/invalid-registration-token"
+    ) {
+      await deleteFcmToken(to);
+    }
     return false;
   }
 }
 
 module.exports = {
   initPushIfConfigured,
+  isPushConfigured,
+  getPushDiagnostics,
   saveFcmToken,
   getStoredFcmToken,
   sendIncomingCallPush,
