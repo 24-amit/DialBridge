@@ -9,7 +9,9 @@ import {
     isLoggingOut,
     setCallState,
     setCaller,
+    setCallerName,
     setCurrentCallUser,
+    setCurrentCallUserName,
     setCallStartTime,
     setOnlineUsersCount,
     setAvailableUsersCount
@@ -62,11 +64,12 @@ export function setupSocketEvents() {
         handleForcedLogout(data?.reason || "Your account was opened on another device");
     });
 
-    socket.on("random-call-matched", ({ to } = {}) => {
+    socket.on("random-call-matched", ({ to, toName } = {}) => {
         if (!to) return;
         clearResetTimeout();
         setCallStartTime(null);
         setCurrentCallUser(to);
+        setCurrentCallUserName(toName || formatCaller(to));
         setCallState("CALLING");
         showCallScreen("Connecting to random user...");
     });
@@ -90,16 +93,20 @@ export function setupSocketEvents() {
         setCallState("RINGING");
 
         setCaller(data.from);
+        setCallerName(data.fromName || formatCaller(data.from));
         const label = document.querySelector("#incoming .incoming-label");
         if (label) {
             label.innerText = data.isRandom ? "Incoming random call" : "Incoming call";
         }
-        document.getElementById('incomingNum').innerText = formatCaller(data.from);
+        document.getElementById('incomingNum').innerText = data.fromName || formatCaller(data.from);
         document.getElementById('incoming').style.display = 'block';
     });
 
-    socket.on("call-ringing", () => {
+    socket.on("call-ringing", (data) => {
         clearResetTimeout();
+        if (data?.toName) {
+            setCurrentCallUserName(data.toName);
+        }
         showCallScreen("Ringing...");
     });
 

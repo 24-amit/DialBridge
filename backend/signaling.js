@@ -3,7 +3,11 @@ function normalizeRegisterPayload(payload) {
     typeof payload === "string" ? payload.trim() : payload?.phone?.trim() || "";
   const sessionId =
     typeof payload === "object" && payload !== null ? payload.sessionId || null : null;
-  return { phone, sessionId };
+  const displayName =
+    typeof payload === "object" && payload !== null && payload.displayName
+      ? String(payload.displayName).trim()
+      : null;
+  return { phone, sessionId, displayName };
 }
 
 function pickRandomCandidate(candidates, rng = Math.random) {
@@ -77,7 +81,7 @@ function attachSignaling(io) {
     socket.emit("online-users-count", getOnlineStats());
 
     socket.on("register", (payload) => {
-      const { phone, sessionId } = normalizeRegisterPayload(payload);
+      const { phone, sessionId, displayName } = normalizeRegisterPayload(payload);
       if (!phone) return;
 
       // Clean up if this socket previously registered a different phone number
@@ -114,6 +118,7 @@ function attachSignaling(io) {
 
       socket.data.phone = phone;
       socket.data.sessionId = sessionId;
+      socket.data.displayName = displayName || null;
       socket.data.busy = false;
       socket.data.peerPhone = null;
       onlineUsers.set(phone, socket.id);
@@ -124,7 +129,7 @@ function attachSignaling(io) {
       socket.emit("online-users-count", getOnlineStats());
     });
 
-    socket.on("call-user", ({ to, from } = {}) => {
+    socket.on("call-user", ({ to, from, fromName } = {}) => {
       if (!to) {
         socket.emit("user-offline");
         return;
@@ -144,14 +149,22 @@ function attachSignaling(io) {
       }
 
       const callerPhone = from || socket.data.phone;
+      const resolvedCallerName = fromName || socket.data.displayName || null;
       setCallBusy(socket, callerPhone, receiverSock, to);
       broadcastOnlineCount();
 
-      socket.emit("call-ringing");
-      receiverSock.emit("incoming-call", { from: callerPhone, isRandom: false });
+      socket.emit("call-ringing", {
+        to,
+        toName: receiverSock.data.displayName || null,
+      });
+      receiverSock.emit("incoming-call", {
+        from: callerPhone,
+        fromName: resolvedCallerName,
+        isRandom: false,
+      });
     });
 
-    socket.on("random-call", ({ from } = {}) => {
+    socket.on("random-call", ({ from, fromName } = {}) => {
       const callerPhone = from || socket.data.phone;
       if (!callerPhone) {
         socket.emit("no-users-available");
@@ -176,12 +189,18 @@ function attachSignaling(io) {
         return;
       }
 
+      const resolvedCallerName = fromName || socket.data.displayName || null;
+      const resolvedPeerName = pick.socket.data.displayName || null;
       setCallBusy(socket, callerPhone, pick.socket, pick.phone);
       broadcastOnlineCount();
 
-      socket.emit("random-call-matched", { to: pick.phone });
-      socket.emit("call-ringing");
-      pick.socket.emit("incoming-call", { from: callerPhone, isRandom: true });
+      socket.emit("random-call-matched", { to: pick.phone, toName: resolvedPeerName });
+      socket.emit("call-ringing", { to: pick.phone, toName: resolvedPeerName });
+      pick.socket.emit("incoming-call", {
+        from: callerPhone,
+        fromName: resolvedCallerName,
+        isRandom: true,
+      });
     });
 
     socket.on("call-accepted", ({ to } = {}) => {

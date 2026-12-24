@@ -8,6 +8,8 @@ function createSessionId() {
 export let socket = null;
 export let myNumber = null;
 export let currentCallUser = null;
+export let currentCallUserName = null;
+export let callerName = null;
 export let SESSION_ID = createSessionId();
 export let number = "";
 
@@ -40,6 +42,14 @@ export function setMyNumber(v) {
 
 export function setCurrentCallUser(v) {
     currentCallUser = v;
+}
+
+export function setCurrentCallUserName(v) {
+    currentCallUserName = v;
+}
+
+export function setCallerName(v) {
+    callerName = v;
 }
 
 export function setNumber(v) {

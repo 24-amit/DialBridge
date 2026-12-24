@@ -3,7 +3,9 @@ import {
     setPeer,
     setLocalStream,
     setCurrentCallUser,
+    setCurrentCallUserName,
     setCaller,
+    setCallerName,
     setCallState,
     setCallStartTime,
     setIsRemoteSet,
@@ -207,7 +209,9 @@ export function cleanupCall() {
     }
 
     setCurrentCallUser(null);
+    setCurrentCallUserName(null);
     setCaller(null);
+    setCallerName(null);
 
     setIsMuted(false);
     const muteBtn = document.getElementById("muteBtn");

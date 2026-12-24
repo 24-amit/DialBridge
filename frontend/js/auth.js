@@ -91,6 +91,8 @@ window.verifyOTP = async () => {
     }
 };
 
+const GOOGLE_WEB_CLIENT_ID = "384269588542-9ai1r7hjinkph79loguquihegpskh64l.apps.googleusercontent.com";
+
 function isNativeAndroid() {
     const cap = window.Capacitor;
     return Boolean(
@@ -99,6 +101,79 @@ function isNativeAndroid() {
             (typeof cap.getPlatform === "function" && cap.getPlatform() === "android")
         )
     );
+}
+
+function finishGoogleSignIn(user, message) {
+    const safeId = "google_" + user.uid.slice(0, 12);
+    const displayName = user.displayName || user.email || "Google User";
+
+    setMyNumber(safeId);
+    Store.setItem("userNumber", safeId);
+    Store.setItem("userDisplayName", displayName);
+    Store.setItem("userAuthType", "google");
+
+    message.innerText = "Google Login Successful";
+    message.className = "success";
+
+    setTimeout(() => {
+        startApp();
+    }, 150);
+}
+
+function tryGoogleOneTap() {
+    return new Promise((resolve, reject) => {
+        const gsi = window.google?.accounts?.id;
+        if (!gsi) {
+            reject(new Error("GSI_UNAVAILABLE"));
+            return;
+        }
+
+        let settled = false;
+        const done = (fn, val) => {
+            if (settled) return;
+            settled = true;
+            fn(val);
+        };
+
+        try {
+            gsi.initialize({
+                client_id: GOOGLE_WEB_CLIENT_ID,
+                use_fedcm_for_prompt: true,
+                auto_select: false,
+                callback: async (response) => {
+                    if (!response?.credential) {
+                        done(reject, new Error("GSI_NO_CREDENTIAL"));
+                        return;
+                    }
+                    try {
+                        const credential = GoogleAuthProvider.credential(response.credential);
+                        const result = await signInWithCredential(auth, credential);
+                        done(resolve, result.user);
+                    } catch (err) {
+                        done(reject, err);
+                    }
+                }
+            });
+
+            gsi.prompt((notification) => {
+                if (
+                    notification.isNotDisplayed?.() ||
+                    notification.isSkippedMoment?.() ||
+                    notification.isDismissedMoment?.()
+                ) {
+                    const reason =
+                        notification.getNotDisplayedReason?.() ||
+                        notification.getSkippedReason?.() ||
+                        notification.getDismissedReason?.() ||
+                        "dismissed";
+                    if (reason === "credential_returned") return;
+                    done(reject, new Error(`GSI_${reason}`));
+                }
+            });
+        } catch (err) {
+            done(reject, err);
+        }
+    });
 }
 
 window.loginWithGoogle = async () => {
@@ -111,6 +186,7 @@ window.loginWithGoogle = async () => {
         const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
 
         if (isNativeAndroid() && nativeAuth) {
+            // Native in-app Google account bottom sheet (never opens Chrome)
             const nativeResult = await nativeAuth.signInWithGoogle();
             const idToken = nativeResult?.credential?.idToken;
             if (!idToken) {
@@ -120,24 +196,20 @@ window.loginWithGoogle = async () => {
             const result = await signInWithCredential(auth, credential);
             user = result.user;
         } else {
-            const result = await signInWithPopup(auth, googleProvider);
-            user = result.user;
+            // Website: prefer same-window Google One Tap / FedCM account picker
+            try {
+                user = await tryGoogleOneTap();
+            } catch (oneTapErr) {
+                const msg = String(oneTapErr?.message || "");
+                if (/GSI_opt_out_or_no_session|GSI_suppressed_by_user|GSI_user_cancel/i.test(msg)) {
+                    throw new Error("Google sign-in cancelled");
+                }
+                const result = await signInWithPopup(auth, googleProvider);
+                user = result.user;
+            }
         }
 
-        const safeId = "google_" + user.uid.slice(0, 12);
-        const displayName = user.displayName || user.email || "Google User";
-
-        setMyNumber(safeId);
-        Store.setItem("userNumber", safeId);
-        Store.setItem("userDisplayName", displayName);
-        Store.setItem("userAuthType", "google");
-
-        message.innerText = "Google Login Successful";
-        message.className = "success";
-
-        setTimeout(() => {
-            startApp();
-        }, 150);
+        finishGoogleSignIn(user, message);
     } catch (error) {
         console.error("Google sign-in failed:", error);
         if (error?.code === "auth/operation-not-allowed") {
@@ -304,9 +376,11 @@ export async function startApp() {
 
     socket.on("connect", () => {
         if (!isLoggingOut && myNumber) {
+            const displayName = Store.getItem("userDisplayName") || formatCaller(myNumber);
             socket.emit("register", {
                 phone: myNumber,
-                sessionId: SESSION_ID
+                sessionId: SESSION_ID,
+                displayName
             });
         }
     });

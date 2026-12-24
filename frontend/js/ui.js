@@ -2,7 +2,9 @@ import { formatCaller } from "./firebase.js";
 
 import {
     currentCallUser,
+    currentCallUserName,
     caller,
+    callerName,
     number,
     setNumber,
     setIsSpeakerOn
@@ -73,11 +75,11 @@ export function showCallScreen(status) {
     document.getElementById("status").innerText = status;
 
     const user = currentCallUser || caller || number;
+    const displayLabel = currentCallUserName || callerName || formatCaller(user);
 
     if (user) {
         generateAvatar(user);
-        document.getElementById("callUser").innerText =
-            formatCaller(user);
+        document.getElementById("callUser").innerText = displayLabel;
     }
 
     document.getElementById("remoteMuteIndicator").style.display = "none";
@@ -125,6 +127,7 @@ export function resetUI() {
     }
 
     setIsSpeakerOn(false);
+    window.Capacitor?.Plugins?.DialBridgeAudio?.resetAudio?.().catch(() => {});
 
     const speakerBtn =
         document.getElementById("speakerBtn");
@@ -132,6 +135,7 @@ export function resetUI() {
 
     if (speakerBtn) {
         speakerBtn.style.background = "";
+        speakerBtn.setAttribute("aria-pressed", "false");
     }
     if (speakerSvg) {
         speakerSvg.style.color = "var(--color-text-muted)";

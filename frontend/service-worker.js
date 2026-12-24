@@ -1,4 +1,4 @@
-const CACHE_NAME = "dialbridge-v14";
+const CACHE_NAME = "dialbridge-v15";
 
 const urlsToCache = [
     "/",

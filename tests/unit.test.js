@@ -39,20 +39,21 @@ describe("Backend Signaling Unit Tests", () => {
     assert.deepEqual(normalizeRegisterPayload(" +919876543210 "), {
       phone: "+919876543210",
       sessionId: null,
+      displayName: null,
     });
   });
 
-  it("normalizeRegisterPayload handles object payload with sessionId", () => {
+  it("normalizeRegisterPayload handles object payload with sessionId and displayName", () => {
     assert.deepEqual(
-      normalizeRegisterPayload({ phone: " +911234567890 ", sessionId: "abc" }),
-      { phone: "+911234567890", sessionId: "abc" }
+      normalizeRegisterPayload({ phone: " +911234567890 ", sessionId: "abc", displayName: " Amit " }),
+      { phone: "+911234567890", sessionId: "abc", displayName: "Amit" }
     );
   });
 
   it("normalizeRegisterPayload handles empty/invalid payloads", () => {
-    assert.deepEqual(normalizeRegisterPayload(null), { phone: "", sessionId: null });
-    assert.deepEqual(normalizeRegisterPayload({}), { phone: "", sessionId: null });
-    assert.deepEqual(normalizeRegisterPayload(""), { phone: "", sessionId: null });
+    assert.deepEqual(normalizeRegisterPayload(null), { phone: "", sessionId: null, displayName: null });
+    assert.deepEqual(normalizeRegisterPayload({}), { phone: "", sessionId: null, displayName: null });
+    assert.deepEqual(normalizeRegisterPayload(""), { phone: "", sessionId: null, displayName: null });
   });
 
   it("pickRandomCandidate returns null when list is empty", () => {
@@ -182,6 +183,25 @@ describe("Frontend Helper Unit Tests", () => {
     assert.equal(formatCaller("guest_123456"), "Guest 123456");
     assert.equal(formatCaller("google_abc123"), "Google User");
     assert.equal(formatCaller(""), "");
+  });
+
+  it("sanitizeUserId and resolveHistoryLabel preserve Google/Guest IDs instead of stripping to digits", () => {
+    const sanitizeUserId = loadFunctionFromModule("history.js", "sanitizeUserId");
+    const formatPhone = loadFunctionFromModule("firebase.js", "formatPhone");
+    const fbSrc = fs.readFileSync(path.join(JS_DIR, "firebase.js"), "utf8");
+    const fcMatch = fbSrc.match(/export const formatCaller = [\s\S]*?\n\};/);
+    const formatCaller = new Function("formatPhone", `${fcMatch[0].replace("export ", "")}; return formatCaller;`)(formatPhone);
+    const histSrc = fs.readFileSync(path.join(JS_DIR, "history.js"), "utf8");
+    const rlMatch = histSrc.match(/export function resolveHistoryLabel[\s\S]*?\n\}/);
+    const resolveHistoryLabel = new Function("formatCaller", `${rlMatch[0].replace("export ", "")}; return resolveHistoryLabel;`)(formatCaller);
+
+    assert.equal(sanitizeUserId("google_abc123def456"), "google_abc123def456");
+    assert.equal(sanitizeUserId("guest_482193"), "guest_482193");
+    assert.equal(sanitizeUserId("+919876543210"), "+919876543210");
+    assert.equal(resolveHistoryLabel("google_abc123def456", "Amit"), "Amit");
+    assert.equal(resolveHistoryLabel("google_abc123def456", null), "Google User");
+    assert.equal(resolveHistoryLabel("guest_482193", null), "Guest 482193");
+    assert.equal(resolveHistoryLabel("+919876543210", null), "+91 9876543210");
   });
 
   it("state.js manages session, call, and online-count state", async () => {

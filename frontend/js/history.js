@@ -1,4 +1,4 @@
-import { db, formatPhone } from "./firebase.js";
+import { db, formatCaller } from "./firebase.js";
 
 import {
     collection,
@@ -13,6 +13,25 @@ import { switchTab } from "./ui.js";
 
 import { updateDisplay } from "./dialpad.js";
 
+function escapeHtml(text) {
+    return String(text || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+}
+
+export function sanitizeUserId(id) {
+    return String(id || "").replace(/[^+A-Za-z0-9_-]/g, "");
+}
+
+export function resolveHistoryLabel(id, savedName) {
+    const cleanName = savedName ? String(savedName).trim() : "";
+    if (cleanName) return cleanName;
+    return formatCaller(id);
+}
+
 export async function loadCallHistory(userNumber) {
     const q = query(
         collection(db, "call_logs"),
@@ -23,11 +42,13 @@ export async function loadCallHistory(userNumber) {
 
         snap.forEach(doc => {
             const data = doc.data();
-
             const isOutgoing = data.caller === userNumber;
+            const peerId = isOutgoing ? data.receiver : data.caller;
+            const savedPeerName = isOutgoing ? data.receiverName : data.callerName;
 
             historyHTML.push({
-                num: isOutgoing ? data.receiver : data.caller,
+                id: peerId,
+                label: resolveHistoryLabel(peerId, savedPeerName),
                 dur: data.duration ?? 0,
                 type: isOutgoing ? "out" : "in",
                 ts: data.timestamp?.toDate() ?? null
@@ -50,15 +71,16 @@ export async function loadCallHistory(userNumber) {
             const formatted = item.ts
                 ? new Date(item.ts).toLocaleString()
                 : "Just now";
-            const safeNum = String(item.num || "").replace(/[^+\d]/g, "");
+            const safeId = sanitizeUserId(item.id);
+            const safeLabel = escapeHtml(item.label);
 
             return `
-    <div class="history-item" onclick="dialFromHistory('${safeNum}')">
+    <div class="history-item" onclick="dialFromHistory('${safeId}', '${safeLabel}')">
         <div class="history-icon ${item.type}">
             ${item.type === "out" ? "↗" : "↙"}
         </div>
         <div class="history-info">
-            <div class="history-num">+91 ${formatPhone(safeNum)}</div>
+            <div class="history-num">${safeLabel}</div>
             <div class="history-dur">
                 ${item.dur}s • ${formatted}
             </div>
@@ -69,11 +91,21 @@ export async function loadCallHistory(userNumber) {
     });
 }
 
-export function dialFromHistory(num) {
-    setNumber(String(num || "").replace(/^\+91\s?/, ""));
-    updateDisplay();
+export function dialFromHistory(id, label) {
+    const safeId = sanitizeUserId(id);
+    if (!safeId) return;
 
-    switchTab("dialpad");
+    // Phone numbers load into dialpad; Google/Guest IDs call directly over Socket.IO
+    if (/^\+91\d{10}$/.test(safeId) || /^\d{10}$/.test(safeId)) {
+        setNumber(safeId.replace(/^\+91\s?/, ""));
+        updateDisplay();
+        switchTab("dialpad");
+        return;
+    }
+
+    if (typeof window.makeDirectCall === "function") {
+        window.makeDirectCall(safeId, label || formatCaller(safeId));
+    }
 }
 
 window.dialFromHistory = dialFromHistory;

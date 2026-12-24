@@ -2,8 +2,10 @@ import {
     socket,
     myNumber,
     currentCallUser,
+    currentCallUserName,
     callStartTime,
     caller,
+    callerName,
     localStream,
     isMuted,
     isSpeakerOn,
@@ -11,6 +13,7 @@ import {
     number,
     onlineUsersCount,
     setCurrentCallUser,
+    setCurrentCallUserName,
     setCallState,
     setCallStartTime,
     setIsMuted,
@@ -30,8 +33,11 @@ import {
 
 import {
     rtdb,
-    db
+    db,
+    formatCaller
 } from "./firebase.js";
+
+import { Store } from "./storage.js";
 
 import {
     ref,
@@ -43,6 +49,51 @@ import {
     addDoc,
     serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+function getMyDisplayName() {
+    return Store.getItem("userDisplayName") || formatCaller(myNumber);
+}
+
+function updateSpeakerButtonUI(enabled) {
+    const btn = document.getElementById("speakerBtn");
+    const btnSvg = btn?.querySelector("svg");
+
+    if (btn) {
+        btn.style.background = enabled ? "#22c55e" : "";
+        btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+    }
+    if (btnSvg) {
+        btnSvg.style.color = enabled ? "white" : "var(--color-text-muted)";
+    }
+}
+
+window.makeDirectCall = (targetId, targetName = null) => {
+    if (CALL_STATE !== "IDLE") return;
+    if (!targetId) return;
+
+    if (!socket || !socket.connected) {
+        alert("Not connected to server");
+        return;
+    }
+
+    if (targetId === myNumber) {
+        alert("You cannot call yourself");
+        return;
+    }
+
+    setCallStartTime(null);
+    setCurrentCallUser(targetId);
+    setCurrentCallUserName(targetName || formatCaller(targetId));
+    setCallState("CALLING");
+
+    socket.emit("call-user", {
+        to: targetId,
+        from: myNumber,
+        fromName: getMyDisplayName()
+    });
+
+    showCallScreen("Calling...");
+};
 
 window.makeCall = async () => {
     if (CALL_STATE !== "IDLE") return;
@@ -80,11 +131,13 @@ window.makeCall = async () => {
 
         setCallStartTime(null);
         setCurrentCallUser(target);
+        setCurrentCallUserName(formatCaller(target));
         setCallState("CALLING");
 
         socket.emit("call-user", {
             to: target,
-            from: myNumber
+            from: myNumber,
+            fromName: getMyDisplayName()
         });
 
         showCallScreen("Calling...");
@@ -92,6 +145,7 @@ window.makeCall = async () => {
     } catch (err) {
         console.error(err);
         setCurrentCallUser(null);
+        setCurrentCallUserName(null);
         setCallState("IDLE");
         alert("Error checking user");
     }
@@ -115,7 +169,8 @@ window.makeRandomCall = () => {
     showCallScreen("Finding random user...");
 
     socket.emit("random-call", {
-        from: myNumber
+        from: myNumber,
+        fromName: getMyDisplayName()
     });
 };
 
@@ -123,9 +178,11 @@ window.acceptCall = async () => {
     if (!caller) return;
 
     const incomingCaller = caller;
+    const incomingName = callerName || formatCaller(incomingCaller);
     setCallState("IN_CALL");
     setCallStartTime(null);
     setCurrentCallUser(incomingCaller);
+    setCurrentCallUserName(incomingName);
 
     document.getElementById('incoming').style.display = 'none';
     showCallScreen("Connecting...");
@@ -173,6 +230,7 @@ window.rejectCall = () => {
 
     document.getElementById('incoming').style.display = 'none';
     setCurrentCallUser(null);
+    setCurrentCallUserName(null);
     setCallState("IDLE");
 };
 
@@ -180,6 +238,8 @@ window.endCall = async () => {
     if (CALL_STATE === "IDLE") return;
 
     const targetUser = currentCallUser || caller;
+    const targetName = currentCallUserName || callerName || formatCaller(targetUser);
+    const myDisplay = getMyDisplayName();
     const duration = callStartTime ? Math.floor((Date.now() - callStartTime) / 1000) : 0;
 
     setCallState("IDLE");
@@ -198,7 +258,7 @@ window.endCall = async () => {
 
     if (targetUser) {
         try {
-            await saveCallLog(myNumber, targetUser, duration);
+            await saveCallLog(myNumber, targetUser, duration, myDisplay, targetName);
         } catch (err) {
             console.error("Failed to save call log:", err);
         }
@@ -243,40 +303,59 @@ window.toggleMute = () => {
 
 window.toggleSpeaker = async () => {
     const audio = document.getElementById("remoteAudio");
-
     if (!audio) return;
 
     const nextSpeaker = !isSpeakerOn;
-    setIsSpeakerOn(nextSpeaker);
+    const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
 
+    // 1. Native Android earpiece <-> speakerphone routing
+    if (nativeAudio && typeof nativeAudio.setSpeakerphone === "function") {
+        try {
+            const res = await nativeAudio.setSpeakerphone({ enabled: nextSpeaker });
+            const applied = typeof res?.enabled === "boolean" ? res.enabled : nextSpeaker;
+            setIsSpeakerOn(applied);
+            updateSpeakerButtonUI(applied);
+            return;
+        } catch (err) {
+            console.error("Native speaker switch failed:", err);
+            return;
+        }
+    }
+
+    // 2. Web browser audio output switching using real device IDs only
     try {
-        if (typeof audio.setSinkId === "function") {
-            if (nextSpeaker) {
-                await audio.setSinkId("default");
-            } else {
-                await audio.setSinkId("communications");
+        if (
+            typeof audio.setSinkId === "function" &&
+            navigator.mediaDevices?.enumerateDevices
+        ) {
+            const devices = await navigator.mediaDevices.enumerateDevices();
+            const outputs = devices.filter((d) => d.kind === "audiooutput" && d.deviceId);
+
+            if (outputs.length > 1) {
+                const speakerDevice =
+                    outputs.find((d) => /speaker|loudspeaker/i.test(d.label)) || outputs[0];
+                const earpieceOrAlt =
+                    outputs.find((d) => d.deviceId !== speakerDevice.deviceId) || outputs[0];
+                const targetId = nextSpeaker ? speakerDevice.deviceId : earpieceOrAlt.deviceId;
+                await audio.setSinkId(targetId);
             }
         }
+        // Keep volume consistent; only flip UI state after call succeeds
+        audio.volume = 1;
+        setIsSpeakerOn(nextSpeaker);
+        updateSpeakerButtonUI(nextSpeaker);
     } catch (err) {
-        console.log("Speaker switch not supported:", err);
-    }
-
-    const btn = document.getElementById("speakerBtn");
-    const btnSvg = btn?.querySelector("svg");
-
-    if (btn) {
-        btn.style.background = nextSpeaker ? "#22c55e" : "";
-    }
-    if (btnSvg) {
-        btnSvg.style.color = nextSpeaker ? "white" : "var(--color-text-muted)";
+        console.error("Speaker switch not supported on this device/browser:", err);
     }
 };
 
-export async function saveCallLog(caller, receiver, duration) {
+export async function saveCallLog(callerId, receiverId, duration, callerDisplayName = null, receiverDisplayName = null) {
     await addDoc(collection(db, "call_logs"), {
-        caller,
-        receiver,
-        participants: [caller, receiver],
+        caller: callerId,
+        receiver: receiverId,
+        callerName: callerDisplayName || formatCaller(callerId),
+        receiverName: receiverDisplayName || formatCaller(receiverId),
+        participants: [callerId, receiverId],
         duration,
         timestamp: serverTimestamp()
     });
