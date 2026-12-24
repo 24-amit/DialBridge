@@ -1,8 +1,10 @@
 import {
     myNumber,
     SESSION_ID,
+    isLoggingOut,
     setMyNumber,
     setSocket,
+    setIsLoggingOut,
     socket
 } from "./state.js";
 
@@ -47,12 +49,12 @@ window.sendOTP = () => {
 
     setTimeout(() => {
         const otpInput = document.getElementById("otp");
-        otpInput.focus();
+        otpInput?.focus();
     }, 200);
 };
 
 window.verifyOTP = async () => {
-    const otp = document.getElementById('otp').value;
+    const otp = document.getElementById('otp').value.trim();
     const message = document.getElementById('msg');
 
     try {
@@ -79,19 +81,74 @@ window.verifyOTP = async () => {
 };
 
 let presenceInterval = null;
+let sessionUnsubscribe = null;
+let activeUserStatusRef = null;
 
-window.logout = async () => {
-    if (!myNumber) return;
-
+function stopSessionTracking() {
     if (presenceInterval) {
         clearInterval(presenceInterval);
         presenceInterval = null;
     }
+    if (sessionUnsubscribe) {
+        try {
+            sessionUnsubscribe();
+        } catch (err) {
+            console.error("Failed to unsubscribe session listener:", err);
+        }
+        sessionUnsubscribe = null;
+    }
+}
 
-    const userStatusRef = ref(rtdb, "status/" + myNumber);
+function disconnectSocketPermanently() {
+    if (!socket) return;
+    try {
+        if (socket.io?.opts) {
+            socket.io.opts.reconnection = false;
+        }
+        socket.disconnect();
+    } catch (err) {
+        console.error("Failed to disconnect socket:", err);
+    }
+}
+
+export function handleForcedLogout(reason = "Your account was opened on another device") {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+
+    stopSessionTracking();
+    cleanupCall();
+    stopTimer();
+
+    // Cancel onDisconnect so this kicked device does NOT mark the active new device offline
+    if (activeUserStatusRef) {
+        try {
+            onDisconnect(activeUserStatusRef).cancel();
+        } catch (err) {
+            console.error("Failed to cancel onDisconnect:", err);
+        }
+        activeUserStatusRef = null;
+    }
+
+    Store.removeItem("userNumber");
+    Store.removeItem("tempPhone");
+    setMyNumber(null);
+    disconnectSocketPermanently();
+
+    alert(reason);
+    location.reload();
+}
+
+window.logout = async () => {
+    if (!myNumber || isLoggingOut) return;
+    setIsLoggingOut(true);
+
+    const statusRef = activeUserStatusRef || ref(rtdb, "status/" + myNumber);
+    stopSessionTracking();
+    cleanupCall();
+    stopTimer();
 
     try {
-        await set(userStatusRef, {
+        await set(statusRef, {
             online: false,
             lastSeen: Date.now()
         });
@@ -99,79 +156,32 @@ window.logout = async () => {
         console.error("Failed to update status on logout:", err);
     }
 
-    if (socket) {
-        socket.disconnect();
-    }
-
+    disconnectSocketPermanently();
     Store.removeItem("userNumber");
+    Store.removeItem("tempPhone");
+    setMyNumber(null);
     location.reload();
 };
 
 export async function startApp() {
+    setIsLoggingOut(false);
     setMyNumber(myNumber || Store.getItem("userNumber"));
+    if (!myNumber) return;
 
     const userStatusRef = ref(rtdb, "status/" + myNumber);
     const sessionRef = ref(rtdb, "sessions/" + myNumber);
+    activeUserStatusRef = userStatusRef;
 
     switchTab("dialpad");
-
-    await set(userStatusRef, {
-        online: true,
-        lastSeen: Date.now()
-    });
-
-    await set(sessionRef, {
-        sessionId: SESSION_ID,
-        updatedAt: Date.now()
-    });
-
-    onValue(sessionRef, (snap) => {
-        const data = snap.val();
-
-        if (!data) return;
-
-        if (data.sessionId !== SESSION_ID) {
-            alert("Your account opened on another device");
-
-            cleanupCall();
-            stopTimer();
-
-            if (presenceInterval) {
-                clearInterval(presenceInterval);
-                presenceInterval = null;
-            }
-
-            Store.removeItem("userNumber");
-
-            if (socket) {
-                socket.disconnect();
-            }
-            location.reload();
-        }
-    });
-
-    onDisconnect(userStatusRef).set({
-        online: false,
-        lastSeen: Date.now()
-    });
-
-    if (presenceInterval) {
-        clearInterval(presenceInterval);
-    }
-    presenceInterval = setInterval(() => {
-        update(userStatusRef, {
-            lastSeen: Date.now()
-        });
-    }, 30000);
 
     document.getElementById("userLabel").innerText = "You: +91 " + formatPhone(myNumber);
     document.getElementById('login').style.display = 'none';
     document.getElementById('app').style.display = 'block';
 
     enableDialpadKeyboard();
-
     loadCallHistory(myNumber);
 
+    // Connect Socket.IO immediately so single-session logout, online count, and random call work even if RTDB is slow
     setSocket(
         io("https://dialbridge.onrender.com", {
             query: { userId: myNumber },
@@ -180,8 +190,55 @@ export async function startApp() {
     );
 
     socket.on("connect", () => {
-        socket.emit("register", myNumber);
+        if (!isLoggingOut && myNumber) {
+            socket.emit("register", {
+                phone: myNumber,
+                sessionId: SESSION_ID
+            });
+        }
     });
 
     setupSocketEvents();
+
+    // Sync presence & single-session state with Firebase RTDB as secondary channel
+    try {
+        await set(userStatusRef, {
+            online: true,
+            lastSeen: Date.now()
+        });
+
+        await set(sessionRef, {
+            sessionId: SESSION_ID,
+            updatedAt: Date.now()
+        });
+
+        if (isLoggingOut) return;
+
+        sessionUnsubscribe = onValue(sessionRef, (snap) => {
+            if (isLoggingOut) return;
+            const data = snap.val();
+            if (!data || !data.sessionId) return;
+
+            if (data.sessionId !== SESSION_ID) {
+                handleForcedLogout("Your account was opened on another device");
+            }
+        });
+
+        onDisconnect(userStatusRef).set({
+            online: false,
+            lastSeen: Date.now()
+        });
+
+        if (presenceInterval) {
+            clearInterval(presenceInterval);
+        }
+        presenceInterval = setInterval(() => {
+            if (isLoggingOut) return;
+            update(userStatusRef, {
+                lastSeen: Date.now()
+            }).catch(() => {});
+        }, 30000);
+    } catch (err) {
+        console.error("Firebase session sync failed:", err);
+    }
 }

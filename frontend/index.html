@@ -53,6 +53,10 @@
             <div class="header">
                 <h2>DialBridge</h2>
                 <p id="userLabel"></p>
+                <div id="onlineUsersBadge" class="online-badge" title="Online users">
+                    <span class="online-dot"></span>
+                    <span id="onlineCountText">0 online</span>
+                </div>
                 <button onclick="logout()" class="logout-btn">
                     Logout
                 </button>
@@ -126,8 +130,17 @@
 
                         <!-- Action Row (3-Column Grid Aligned with Keypad) -->
                         <div class="action-row">
-                            <!-- Column 1: Empty Spacer -->
-                            <div></div>
+                            <!-- Column 1: Random Call (Aligned under '*') -->
+                            <button id="randomCallBtn" class="random-call-btn" onclick="makeRandomCall()" aria-label="Random call" title="Random call">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2"
+                                    stroke-linecap="round" stroke-linejoin="round">
+                                    <polyline points="16 3 21 3 21 8" />
+                                    <line x1="4" y1="20" x2="21" y2="3" />
+                                    <polyline points="21 16 21 21 16 21" />
+                                    <line x1="15" y1="15" x2="21" y2="21" />
+                                    <line x1="4" y1="4" x2="9" y2="9" />
+                                </svg>
+                            </button>
 
                             <!-- Column 2: Make Call (Centered directly under '0') -->
                             <button class="call-btn" onclick="makeCall()" aria-label="Make call">

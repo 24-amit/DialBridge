@@ -6,8 +6,13 @@ import {
     isRemoteSet,
     currentCallUser,
     myNumber,
+    isLoggingOut,
     setCallState,
-    setCaller
+    setCaller,
+    setCurrentCallUser,
+    setCallStartTime,
+    setOnlineUsersCount,
+    setAvailableUsersCount
 } from "./state.js";
 
 import {
@@ -18,7 +23,8 @@ import {
 } from "./webrtc.js";
 
 import { stopTimer } from "./timer.js";
-import { resetUI, showCallScreen } from "./ui.js";
+import { resetUI, showCallScreen, updateOnlineUsersUI } from "./ui.js";
+import { handleForcedLogout } from "./auth.js";
 import { formatPhone } from "./firebase.js";
 
 let resetTimeout = null;
@@ -42,6 +48,37 @@ function scheduleReset(delay) {
 
 export function setupSocketEvents() {
 
+    socket.on("online-users-count", (data) => {
+        const count = typeof data === "number" ? data : Number(data?.count ?? 0);
+        const available = typeof data === "object" && data?.available !== undefined
+            ? Number(data.available)
+            : count;
+        setOnlineUsersCount(count);
+        setAvailableUsersCount(available);
+        updateOnlineUsersUI(count, available);
+    });
+
+    socket.on("force-logout", (data) => {
+        handleForcedLogout(data?.reason || "Your account was opened on another device");
+    });
+
+    socket.on("random-call-matched", ({ to } = {}) => {
+        if (!to) return;
+        clearResetTimeout();
+        setCallStartTime(null);
+        setCurrentCallUser(to);
+        setCallState("CALLING");
+        showCallScreen("Connecting to random user...");
+    });
+
+    socket.on("no-users-available", () => {
+        setCallState("IDLE");
+        cleanupCall();
+        stopTimer();
+        resetUI();
+        alert("No other online users available for a random call right now");
+    });
+
     socket.on("incoming-call", (data) => {
         if (!data?.from) return;
 
@@ -53,6 +90,10 @@ export function setupSocketEvents() {
         setCallState("RINGING");
 
         setCaller(data.from);
+        const label = document.querySelector("#incoming .incoming-label");
+        if (label) {
+            label.innerText = data.isRandom ? "Incoming random call" : "Incoming call";
+        }
         document.getElementById('incomingNum').innerText = "+91 " + formatPhone(data.from);
         document.getElementById('incoming').style.display = 'block';
     });
@@ -78,15 +119,15 @@ export function setupSocketEvents() {
         }
     });
 
-    socket.on("call-rejected", () => {
+    socket.on("call-rejected", (data) => {
         setCallState("IDLE");
         cleanupCall();
         stopTimer();
         const statusEl = document.getElementById('status');
         if (statusEl) {
-            statusEl.innerText = "Call Rejected";
+            statusEl.innerText = data?.reason === "busy" ? "User is busy" : "Call Rejected";
         }
-        scheduleReset(500);
+        scheduleReset(800);
     });
 
     socket.on("offer", async (offer) => {
@@ -160,7 +201,7 @@ export function setupSocketEvents() {
         socket.io.on("reconnect", () => {
             console.log("Reconnected");
 
-            socket.emit("register", myNumber);
+            if (isLoggingOut || !myNumber) return;
 
             if (CALL_STATE !== "IDLE") {
                 setCallState("IDLE");

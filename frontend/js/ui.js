@@ -83,10 +83,36 @@ export function showCallScreen(status) {
     document.getElementById("remoteMuteIndicator").style.display = "none";
 }
 
+export function updateOnlineUsersUI(count, available = count) {
+    const textEl = document.getElementById("onlineCountText");
+    const badgeEl = document.getElementById("onlineUsersBadge");
+    const randomBtn = document.getElementById("randomCallBtn");
+
+    const safeCount = Math.max(0, Number(count) || 0);
+    const safeAvailable = Math.max(0, Number(available) || 0);
+
+    if (textEl) {
+        textEl.innerText = `${safeCount} online`;
+    }
+    if (badgeEl) {
+        badgeEl.classList.toggle("is-online", safeCount > 0);
+        badgeEl.title = `${safeCount} user${safeCount === 1 ? "" : "s"} online (${safeAvailable} available)`;
+    }
+    if (randomBtn) {
+        randomBtn.title = safeCount > 1
+            ? `Random call (${Math.max(0, safeAvailable - 1)} others available)`
+            : "Random call (no other users online)";
+    }
+}
+
 export function resetUI() {
     showDialer();
 
     document.getElementById("incoming").style.display = "none";
+    const incomingLabel = document.querySelector("#incoming .incoming-label");
+    if (incomingLabel) {
+        incomingLabel.innerText = "Incoming call";
+    }
 
     document.getElementById("status").innerText = "Ringing...";
 

@@ -1,7 +1,14 @@
+function createSessionId() {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+        return crypto.randomUUID();
+    }
+    return "sess-" + Date.now() + "-" + Math.random().toString(36).slice(2, 11);
+}
+
 export let socket = null;
 export let myNumber = null;
 export let currentCallUser = null;
-export let SESSION_ID = crypto.randomUUID();
+export let SESSION_ID = createSessionId();
 export let number = "";
 
 export let callStartTime = null;
@@ -20,6 +27,10 @@ export let isMuted = false;
 export let isSpeakerOn = false;
 
 export let CALL_STATE = "IDLE";
+
+export let onlineUsersCount = 0;
+export let availableUsersCount = 0;
+export let isLoggingOut = false;
 
 export function setSocket(v) {
     socket = v;
@@ -79,4 +90,16 @@ export function setCallSeconds(v) {
 
 export function setCallTimerInterval(v) {
     callTimerInterval = v;
+}
+
+export function setOnlineUsersCount(v) {
+    onlineUsersCount = v;
+}
+
+export function setAvailableUsersCount(v) {
+    availableUsersCount = v;
+}
+
+export function setIsLoggingOut(v) {
+    isLoggingOut = v;
 }

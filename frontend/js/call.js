@@ -9,6 +9,7 @@ import {
     isSpeakerOn,
     CALL_STATE,
     number,
+    onlineUsersCount,
     setCurrentCallUser,
     setCallState,
     setCallStartTime,
@@ -94,6 +95,28 @@ window.makeCall = async () => {
         setCallState("IDLE");
         alert("Error checking user");
     }
+};
+
+window.makeRandomCall = () => {
+    if (CALL_STATE !== "IDLE") return;
+
+    if (!socket || !socket.connected) {
+        alert("Not connected to server");
+        return;
+    }
+
+    if (onlineUsersCount === 1) {
+        alert("No other online users available right now");
+        return;
+    }
+
+    setCallStartTime(null);
+    setCallState("CALLING");
+    showCallScreen("Finding random user...");
+
+    socket.emit("random-call", {
+        from: myNumber
+    });
 };
 
 window.acceptCall = async () => {
