@@ -15,17 +15,23 @@ function initPushIfConfigured() {
   }
 
   try {
-    const admin = require("firebase-admin");
-    const serviceAccount = JSON.parse(raw);
+    const { initializeApp, getApps, cert } = require("firebase-admin/app");
+    const { getMessaging } = require("firebase-admin/messaging");
+    const { getFirestore } = require("firebase-admin/firestore");
 
-    if (!admin.apps.length) {
-      admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount),
-      });
+    const serviceAccount = JSON.parse(raw);
+    if (typeof serviceAccount.private_key === "string") {
+      serviceAccount.private_key = serviceAccount.private_key.replace(/\\n/g, "\n");
     }
 
-    messaging = admin.messaging();
-    firestore = admin.firestore();
+    const app = getApps().length
+      ? getApps()[0]
+      : initializeApp({
+          credential: cert(serviceAccount),
+        });
+
+    messaging = getMessaging(app);
+    firestore = getFirestore(app);
     configuredProjectId = serviceAccount.project_id || null;
     initError = null;
     console.log("FCM push initialized for project:", configuredProjectId);
