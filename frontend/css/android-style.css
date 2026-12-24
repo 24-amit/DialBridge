@@ -147,5 +147,5 @@ body.platform-android .mute-indicator {
 }
 
 body.platform-android .incoming-box {
-    border-radius: var(--radius-2xl);
+    border-radius: 0;
 }

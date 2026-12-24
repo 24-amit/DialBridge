@@ -1,4 +1,4 @@
-const CACHE_NAME = "dialbridge-v17";
+const CACHE_NAME = "dialbridge-v18";
 
 const urlsToCache = [
     "/",
@@ -14,6 +14,8 @@ const urlsToCache = [
     "/js/dialpad.js",
     "/js/firebase.js",
     "/js/history.js",
+    "/js/notifications.js",
+    "/js/ringtone.js",
     "/js/socket.js",
     "/js/state.js",
     "/js/storage.js",

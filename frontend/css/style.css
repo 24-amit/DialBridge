@@ -939,51 +939,86 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     font-weight: 500;
 }
 
-/* INCOMING CALL */
+/* FULL-SCREEN INCOMING CALL */
 .incoming-box {
     display: none;
     position: fixed;
-    bottom: clamp(var(--space-4), 3vh, var(--space-6));
-    right: clamp(var(--space-4), 3vw, var(--space-6));
-    background: #1e1b2e;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    background: linear-gradient(160deg, #1e1b2e 0%, #312e81 55%, #4c1d95 100%);
     color: white;
-    padding: var(--space-4) var(--space-5);
-    border-radius: var(--radius-xl);
-    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.4);
-    z-index: 200;
-    min-width: 200px;
-    max-width: 90vw;
-    animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+    padding: clamp(var(--space-8), 8vh, 64px) var(--space-6);
+    z-index: 300;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    text-align: center;
+    animation: slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.incoming-top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
 }
 
 .incoming-label {
-    font-size: var(--text-xs);
-    color: rgba(255, 255, 255, 0.5);
-    margin-bottom: var(--space-1);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.72);
 }
 
 .incoming-num {
-    font-size: var(--text-base);
+    font-size: clamp(1.5rem, 6vw, 2.1rem);
     font-weight: 700;
+    color: white;
+    word-break: break-word;
+}
+
+.incoming-avatar-wrap {
+    margin: var(--space-6) 0;
+}
+
+.incoming-avatar {
+    width: 156px;
+    height: 156px;
 }
 
 .incoming-actions {
     display: flex;
-    gap: var(--space-3);
-    margin-top: var(--space-4);
+    justify-content: center;
+    align-items: center;
+    gap: clamp(56px, 20vw, 110px);
+    width: 100%;
+    padding-bottom: var(--space-4);
 }
 
 .inc-btn {
-    flex: 1;
-    padding: var(--space-2) var(--space-3);
-    border-radius: var(--radius-lg);
-    font-size: var(--text-sm);
-    font-weight: 600;
+    width: clamp(64px, 18vw, 76px);
+    height: clamp(64px, 18vw, 76px);
+    border-radius: var(--radius-full);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
     transition: transform var(--transition);
 }
 
+.inc-btn svg {
+    width: 30px;
+    height: 30px;
+}
+
+.inc-btn:hover {
+    transform: scale(1.06);
+}
+
 .inc-btn:active {
-    transform: scale(0.96);
+    transform: scale(0.93);
 }
 
 .inc-btn.accept {
@@ -994,6 +1029,12 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 .inc-btn.reject {
     background: #ef4444;
     color: white;
+}
+
+.inc-label {
+    font-size: var(--text-sm);
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.85);
 }
 
 @media (max-height: 620px) {

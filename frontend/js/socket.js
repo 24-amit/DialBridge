@@ -28,6 +28,8 @@ import { stopTimer } from "./timer.js";
 import { resetUI, showCallScreen, updateOnlineUsersUI } from "./ui.js";
 import { handleForcedLogout } from "./auth.js";
 import { formatCaller } from "./firebase.js";
+import { startRingback, startRingtone, stopRingtones } from "./ringtone.js";
+import { showIncomingCallNotification, closeIncomingCallNotification } from "./notifications.js";
 
 let resetTimeout = null;
 
@@ -75,6 +77,8 @@ export function setupSocketEvents() {
     });
 
     socket.on("no-users-available", () => {
+        stopRingtones();
+        closeIncomingCallNotification();
         setCallState("IDLE");
         cleanupCall();
         stopTimer();
@@ -92,14 +96,21 @@ export function setupSocketEvents() {
         clearResetTimeout();
         setCallState("RINGING");
 
+        const displayLabel = data.fromName || formatCaller(data.from);
         setCaller(data.from);
-        setCallerName(data.fromName || formatCaller(data.from));
+        setCallerName(displayLabel);
         const label = document.querySelector("#incoming .incoming-label");
         if (label) {
-            label.innerText = data.isRandom ? "Incoming random call" : "Incoming call";
+            label.innerText = data.isRandom ? "Incoming Random Call" : "Incoming Call";
         }
-        document.getElementById('incomingNum').innerText = data.fromName || formatCaller(data.from);
-        document.getElementById('incoming').style.display = 'block';
+        document.getElementById('incomingNum').innerText = displayLabel;
+        document.getElementById('incoming').style.display = 'flex';
+
+        startRingtone();
+        showIncomingCallNotification({
+            callerLabel: displayLabel,
+            isRandom: Boolean(data.isRandom)
+        });
     });
 
     socket.on("call-ringing", (data) => {
@@ -107,11 +118,13 @@ export function setupSocketEvents() {
         if (data?.toName) {
             setCurrentCallUserName(data.toName);
         }
+        startRingback();
         showCallScreen("Ringing...");
     });
 
     socket.on("call-accepted", async () => {
         clearResetTimeout();
+        stopRingtones();
         setCallState("IN_CALL");
         showCallScreen("Connecting...");
         const started = await startWebRTC(true);
@@ -127,6 +140,8 @@ export function setupSocketEvents() {
     });
 
     socket.on("call-rejected", (data) => {
+        stopRingtones();
+        closeIncomingCallNotification();
         setCallState("IDLE");
         cleanupCall();
         stopTimer();
@@ -183,6 +198,8 @@ export function setupSocketEvents() {
     });
 
     socket.on("call-ended", () => {
+        stopRingtones();
+        closeIncomingCallNotification();
         setCallState("IDLE");
         cleanupCall();
         stopTimer();
@@ -194,6 +211,8 @@ export function setupSocketEvents() {
     });
 
     socket.on("user-offline", () => {
+        stopRingtones();
+        closeIncomingCallNotification();
         setCallState("IDLE");
         cleanupCall();
         stopTimer();

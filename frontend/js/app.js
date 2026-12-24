@@ -15,6 +15,8 @@ import { Store } from "./storage.js";
 import { setMyNumber } from "./state.js";
 import { startApp } from "./auth.js";
 import { checkForUpdates } from "./update.js";
+import { unlockAudio } from "./ringtone.js";
+import { requestNotificationPermission } from "./notifications.js";
 
 function applyPlatformClass() {
     const cap = window.Capacitor;
@@ -29,6 +31,16 @@ function applyPlatformClass() {
 
 window.onload = () => {
     applyPlatformClass();
+    // Unlock Web Audio and request notification permission on first user gesture
+    const unlockOnce = () => {
+        unlockAudio();
+        requestNotificationPermission();
+        document.removeEventListener("pointerdown", unlockOnce);
+        document.removeEventListener("keydown", unlockOnce);
+    };
+    document.addEventListener("pointerdown", unlockOnce, { once: true });
+    document.addEventListener("keydown", unlockOnce, { once: true });
+
     const savedUser = Store.getItem("userNumber");
 
     if (savedUser) {

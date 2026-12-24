@@ -33,6 +33,8 @@ import {
 import {
     resetUI
 } from "./ui.js";
+import { stopRingtones } from "./ringtone.js";
+import { closeIncomingCallNotification } from "./notifications.js";
 
 async function flushIceQueue(activePeer) {
     const pending = [...iceQueue];
@@ -136,6 +138,8 @@ export async function startWebRTC(isCaller) {
             if (peer !== pc) return;
 
             if (pc.connectionState === "connected") {
+                stopRingtones();
+                closeIncomingCallNotification();
                 enforceAndroidAudioRoute();
                 if (!callStartTime) {
                     setCallStartTime(Date.now());

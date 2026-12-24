@@ -11,6 +11,8 @@ import {
 } from "./state.js";
 
 import { updateDisplay } from "./dialpad.js";
+import { stopRingtones } from "./ringtone.js";
+import { closeIncomingCallNotification } from "./notifications.js";
 
 export function generateAvatar(number) {
     const colors = [
@@ -108,12 +110,14 @@ export function updateOnlineUsersUI(count, available = count) {
 }
 
 export function resetUI() {
+    stopRingtones();
+    closeIncomingCallNotification();
     showDialer();
 
     document.getElementById("incoming").style.display = "none";
     const incomingLabel = document.querySelector("#incoming .incoming-label");
     if (incomingLabel) {
-        incomingLabel.innerText = "Incoming call";
+        incomingLabel.innerText = "Incoming Call";
     }
 
     document.getElementById("status").innerText = "Ringing...";

@@ -25,6 +25,8 @@ import {
     startWebRTC
 } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
+import { unlockAudio, startRingback, stopRingtones } from "./ringtone.js";
+import { closeIncomingCallNotification } from "./notifications.js";
 
 import {
     showCallScreen,
@@ -92,6 +94,8 @@ window.makeDirectCall = (targetId, targetName = null) => {
         fromName: getMyDisplayName()
     });
 
+    unlockAudio();
+    startRingback();
     showCallScreen("Calling...");
 };
 
@@ -140,6 +144,8 @@ window.makeCall = async () => {
             fromName: getMyDisplayName()
         });
 
+        unlockAudio();
+        startRingback();
         showCallScreen("Calling...");
 
     } catch (err) {
@@ -166,6 +172,8 @@ window.makeRandomCall = () => {
 
     setCallStartTime(null);
     setCallState("CALLING");
+    unlockAudio();
+    startRingback();
     showCallScreen("Finding random user...");
 
     socket.emit("random-call", {
@@ -183,6 +191,10 @@ window.acceptCall = async () => {
     setCallStartTime(null);
     setCurrentCallUser(incomingCaller);
     setCurrentCallUserName(incomingName);
+
+    unlockAudio();
+    stopRingtones();
+    closeIncomingCallNotification();
 
     document.getElementById('incoming').style.display = 'none';
     showCallScreen("Connecting...");
@@ -221,6 +233,9 @@ window.acceptCall = async () => {
 };
 
 window.rejectCall = () => {
+    stopRingtones();
+    closeIncomingCallNotification();
+
     if (socket && caller) {
         socket.emit("call-rejected", {
             to: caller,
@@ -236,6 +251,9 @@ window.rejectCall = () => {
 
 window.endCall = async () => {
     if (CALL_STATE === "IDLE") return;
+
+    stopRingtones();
+    closeIncomingCallNotification();
 
     const targetUser = currentCallUser || caller;
     const targetName = currentCallUserName || callerName || formatCaller(targetUser);
