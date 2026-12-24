@@ -204,6 +204,37 @@ describe("Frontend Helper Unit Tests", () => {
     assert.equal(resolveHistoryLabel("+919876543210", null), "+91 9876543210");
   });
 
+  it("pickAudioOutputDevices selects physical laptop speaker vs headphones instead of default alias", () => {
+    const src = fs.readFileSync(path.join(JS_DIR, "call.js"), "utf8");
+    const match = src.match(/export function pickAudioOutputDevices[\s\S]*?\n\}(?=\r?\n\r?\n)/);
+    assert.ok(match, "Missing pickAudioOutputDevices");
+    const pickAudioOutputDevices = new Function(
+      `${match[0].replace("export ", "")}; return pickAudioOutputDevices;`
+    )();
+
+    const windowsDevices = [
+      { kind: "audiooutput", deviceId: "default", label: "Default - Headphones (Realtek Audio)" },
+      { kind: "audiooutput", deviceId: "communications", label: "Communications - Headphones (Realtek Audio)" },
+      { kind: "audiooutput", deviceId: "hp-1", label: "Headphones (Realtek Audio)" },
+      { kind: "audiooutput", deviceId: "spk-1", label: "Speakers (Realtek(R) Audio)" },
+      { kind: "audioinput", deviceId: "mic-1", label: "Microphone" },
+    ];
+    assert.deepEqual(pickAudioOutputDevices(windowsDevices), {
+      speakerId: "spk-1",
+      headphoneId: "hp-1",
+    });
+
+    const btDevices = [
+      { kind: "audiooutput", deviceId: "default", label: "Default - boAt Rockerz (Bluetooth)" },
+      { kind: "audiooutput", deviceId: "bt-1", label: "Headset (boAt Rockerz)" },
+      { kind: "audiooutput", deviceId: "spk-2", label: "Internal Speakers" },
+    ];
+    assert.deepEqual(pickAudioOutputDevices(btDevices), {
+      speakerId: "spk-2",
+      headphoneId: "bt-1",
+    });
+  });
+
   it("state.js manages session, call, and online-count state", async () => {
     const stateSrc = fs.readFileSync(path.join(JS_DIR, "state.js"), "utf8");
     const dataUrl = `data:text/javascript;base64,${Buffer.from(stateSrc, "utf8").toString("base64")}`;

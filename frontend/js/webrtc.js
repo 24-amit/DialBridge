@@ -11,6 +11,7 @@ import {
     setIsRemoteSet,
     setIceQueue,
     setIsMuted,
+    setIsSpeakerOn,
 
     peer,
     localStream,
@@ -47,6 +48,19 @@ async function flushIceQueue(activePeer) {
 
 export async function startWebRTC(isCaller) {
     if (peer) cleanupCall();
+
+    // Always default calls to earpiece / headset (speaker OFF) on Android
+    setIsSpeakerOn(false);
+    const speakerBtn = document.getElementById("speakerBtn");
+    const speakerSvg = speakerBtn?.querySelector("svg");
+    if (speakerBtn) {
+        speakerBtn.style.background = "";
+        speakerBtn.setAttribute("aria-pressed", "false");
+    }
+    if (speakerSvg) {
+        speakerSvg.style.color = "var(--color-text-muted)";
+    }
+    window.Capacitor?.Plugins?.DialBridgeAudio?.setSpeakerphone?.({ enabled: false }).catch(() => {});
 
     try {
         const pc = new RTCPeerConnection({

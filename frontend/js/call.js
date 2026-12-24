@@ -301,6 +301,46 @@ window.toggleMute = () => {
     }
 };
 
+export function pickAudioOutputDevices(devices) {
+    const allOutputs = (devices || []).filter(
+        (d) => d && d.kind === "audiooutput" && d.deviceId
+    );
+    // Exclude virtual aliases ("default"/"communications") when physical devices exist
+    const physical = allOutputs.filter(
+        (d) => d.deviceId !== "default" && d.deviceId !== "communications"
+    );
+    const pool = physical.length >= 2 ? physical : allOutputs;
+    if (pool.length === 0) {
+        return { speakerId: null, headphoneId: null };
+    }
+
+    const isHeadphone = (label) =>
+        /headphone|headset|earphone|earbud|airpod|bluetooth|hands-free|usb audio/i.test(label || "");
+    const isSpeaker = (label) =>
+        /speaker|loudspeaker|built-in|internal|macbook|display audio/i.test(label || "");
+
+    const headphone =
+        pool.find((d) => isHeadphone(d.label) && !/speaker/i.test(d.label || "")) ||
+        pool.find((d) => isHeadphone(d.label)) ||
+        null;
+
+    const speaker =
+        pool.find((d) => isSpeaker(d.label) && !isHeadphone(d.label)) ||
+        (headphone ? pool.find((d) => d.deviceId !== headphone.deviceId) : null) ||
+        pool[0];
+
+    const alt =
+        headphone ||
+        pool.find((d) => d.deviceId !== speaker.deviceId) ||
+        allOutputs.find((d) => d.deviceId === "default") ||
+        speaker;
+
+    return {
+        speakerId: speaker?.deviceId || null,
+        headphoneId: alt?.deviceId || null
+    };
+}
+
 window.toggleSpeaker = async () => {
     const audio = document.getElementById("remoteAudio");
     if (!audio) return;
@@ -308,7 +348,7 @@ window.toggleSpeaker = async () => {
     const nextSpeaker = !isSpeakerOn;
     const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
 
-    // 1. Native Android earpiece <-> speakerphone routing
+    // 1. Native Android earpiece/headset <-> speakerphone routing
     if (nativeAudio && typeof nativeAudio.setSpeakerphone === "function") {
         try {
             const res = await nativeAudio.setSpeakerphone({ enabled: nextSpeaker });
@@ -322,26 +362,25 @@ window.toggleSpeaker = async () => {
         }
     }
 
-    // 2. Web browser audio output switching using real device IDs only
+    // 2. Web browser audio output switching (real physical speaker vs headphones)
     try {
         if (
             typeof audio.setSinkId === "function" &&
             navigator.mediaDevices?.enumerateDevices
         ) {
             const devices = await navigator.mediaDevices.enumerateDevices();
-            const outputs = devices.filter((d) => d.kind === "audiooutput" && d.deviceId);
+            const { speakerId, headphoneId } = pickAudioOutputDevices(devices);
+            const targetId = nextSpeaker ? speakerId : headphoneId;
 
-            if (outputs.length > 1) {
-                const speakerDevice =
-                    outputs.find((d) => /speaker|loudspeaker/i.test(d.label)) || outputs[0];
-                const earpieceOrAlt =
-                    outputs.find((d) => d.deviceId !== speakerDevice.deviceId) || outputs[0];
-                const targetId = nextSpeaker ? speakerDevice.deviceId : earpieceOrAlt.deviceId;
+            if (targetId && audio.sinkId !== targetId) {
                 await audio.setSinkId(targetId);
             }
         }
-        // Keep volume consistent; only flip UI state after call succeeds
+        // Resume playback cleanly after switching output sink on desktop Chrome
+        audio.muted = false;
         audio.volume = 1;
+        await audio.play().catch(() => {});
+
         setIsSpeakerOn(nextSpeaker);
         updateSpeakerButtonUI(nextSpeaker);
     } catch (err) {
