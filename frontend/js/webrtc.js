@@ -18,6 +18,7 @@ import {
     currentCallUser,
     caller,
     callStartTime,
+    isSpeakerOn,
     CALL_STATE,
     iceQueue,
     isRemoteSet,
@@ -46,10 +47,17 @@ async function flushIceQueue(activePeer) {
     }
 }
 
+function enforceAndroidAudioRoute() {
+    const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
+    if (nativeAudio && typeof nativeAudio.setSpeakerphone === "function") {
+        nativeAudio.setSpeakerphone({ enabled: Boolean(isSpeakerOn) }).catch(() => {});
+    }
+}
+
 export async function startWebRTC(isCaller) {
     if (peer) cleanupCall();
 
-    // Always default calls to earpiece / headset (speaker OFF) on Android
+    // Always start calls with Speaker OFF (Android earpiece/headset, laptop default device)
     setIsSpeakerOn(false);
     const speakerBtn = document.getElementById("speakerBtn");
     const speakerSvg = speakerBtn?.querySelector("svg");
@@ -60,7 +68,7 @@ export async function startWebRTC(isCaller) {
     if (speakerSvg) {
         speakerSvg.style.color = "var(--color-text-muted)";
     }
-    window.Capacitor?.Plugins?.DialBridgeAudio?.setSpeakerphone?.({ enabled: false }).catch(() => {});
+    enforceAndroidAudioRoute();
 
     try {
         const pc = new RTCPeerConnection({
@@ -86,6 +94,9 @@ export async function startWebRTC(isCaller) {
 
         setLocalStream(stream);
 
+        // Re-assert earpiece route AFTER getUserMedia because Chromium may switch to speaker
+        enforceAndroidAudioRoute();
+
         stream.getTracks().forEach(track => {
             pc.addTrack(track, stream);
         });
@@ -104,6 +115,9 @@ export async function startWebRTC(isCaller) {
             } catch (err) {
                 console.log(err);
             }
+
+            // Re-assert earpiece route AFTER remote audio starts playing
+            enforceAndroidAudioRoute();
         };
 
         pc.onicecandidate = (event) => {
@@ -122,6 +136,7 @@ export async function startWebRTC(isCaller) {
             if (peer !== pc) return;
 
             if (pc.connectionState === "connected") {
+                enforceAndroidAudioRoute();
                 if (!callStartTime) {
                     setCallStartTime(Date.now());
                     startTimer();

@@ -362,18 +362,25 @@ window.toggleSpeaker = async () => {
         }
     }
 
-    // 2. Web browser audio output switching (real physical speaker vs headphones)
+    // 2. Web browser (laptop/desktop):
+    //    - Speaker OFF -> OS default output device ("default")
+    //    - Speaker ON  -> physical laptop speakers
     try {
         if (
             typeof audio.setSinkId === "function" &&
             navigator.mediaDevices?.enumerateDevices
         ) {
-            const devices = await navigator.mediaDevices.enumerateDevices();
-            const { speakerId, headphoneId } = pickAudioOutputDevices(devices);
-            const targetId = nextSpeaker ? speakerId : headphoneId;
-
-            if (targetId && audio.sinkId !== targetId) {
-                await audio.setSinkId(targetId);
+            if (!nextSpeaker) {
+                // Return to the laptop's default output device
+                if (audio.sinkId && audio.sinkId !== "default") {
+                    await audio.setSinkId("default");
+                }
+            } else {
+                const devices = await navigator.mediaDevices.enumerateDevices();
+                const { speakerId } = pickAudioOutputDevices(devices);
+                if (speakerId && audio.sinkId !== speakerId) {
+                    await audio.setSinkId(speakerId);
+                }
             }
         }
         // Resume playback cleanly after switching output sink on desktop Chrome

@@ -124,6 +124,9 @@ export function resetUI() {
     if (remoteAudio) {
         remoteAudio.pause();
         remoteAudio.srcObject = null;
+        if (typeof remoteAudio.setSinkId === "function" && remoteAudio.sinkId && remoteAudio.sinkId !== "default") {
+            remoteAudio.setSinkId("default").catch(() => {});
+        }
     }
 
     setIsSpeakerOn(false);
