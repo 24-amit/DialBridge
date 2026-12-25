@@ -229,9 +229,15 @@ async function sendCancelCallPush({ token, to, callerId }) {
   }
 }
 
+function getFirestoreInstance() {
+  initPushIfConfigured();
+  return firestore;
+}
+
 module.exports = {
   initPushIfConfigured,
   isPushConfigured,
+  getFirestoreInstance,
   getPushDiagnostics,
   saveFcmToken,
   deleteFcmToken,

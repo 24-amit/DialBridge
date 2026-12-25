@@ -28,6 +28,10 @@ const {
   sendIncomingCallPush,
   sendCancelCallPush,
 } = require("./push");
+const {
+  extractClientIp,
+  createModerationStore,
+} = require("./moderation");
 
 const PENDING_CALL_TTL_MS = 30 * 1000;
 
@@ -37,6 +41,10 @@ function attachSignaling(io) {
   const pendingMissedCalls = new Map();
   const fcmTokens = new Map();
   const pendingIncomingCalls = new Map();
+  const userIps = new Map();
+  const moderation = createModerationStore();
+
+  moderation.hydrateFromFirestore().catch(() => {});
 
   function clearPendingIncomingCall(to) {
     const pending = pendingIncomingCalls.get(to);
@@ -183,12 +191,55 @@ function attachSignaling(io) {
     }
   }
 
+  function disconnectBlockedTarget(blockedUserId, blockedIp, payload) {
+    for (const [, sock] of io.sockets.sockets.entries()) {
+      const sockPhone = sock.data.phone;
+      const sockIp = sock.data.clientIp || extractClientIp(sock);
+      const matchesUser = blockedUserId && sockPhone === blockedUserId;
+      const matchesIp = blockedIp && sockIp === blockedIp;
+      if (!matchesUser && !matchesIp) continue;
+
+      if (sockPhone) {
+        clearPendingIncomingCall(sockPhone);
+        clearCallPair(sockPhone, sock, true);
+        if (onlineUsers.get(sockPhone) === sock.id) {
+          onlineUsers.delete(sockPhone);
+        }
+        signedInUsers.delete(sockPhone);
+        fcmTokens.delete(sockPhone);
+        deleteFcmToken(sockPhone).catch(() => {});
+      }
+
+      sock.emit("user-blocked", payload);
+      setTimeout(() => {
+        sock.disconnect(true);
+      }, 150);
+    }
+    broadcastOnlineCount();
+  }
+
   io.on("connection", (socket) => {
+    const connIp = extractClientIp(socket);
+    socket.data.clientIp = connIp;
     socket.emit("online-users-count", getOnlineStats());
 
-    socket.on("register", (payload) => {
+    socket.on("register", async (payload) => {
       const { phone, sessionId, displayName } = normalizeRegisterPayload(payload);
       if (!phone) return;
+
+      const clientIp = socket.data.clientIp || extractClientIp(socket);
+      const blockStatus = await moderation.isBlocked({ userId: phone, ip: clientIp });
+      if (blockStatus.blocked) {
+        socket.emit("user-blocked", {
+          message: blockStatus.message,
+          adminEmail: blockStatus.adminEmail,
+          reason: blockStatus.reason,
+        });
+        setTimeout(() => {
+          socket.disconnect(true);
+        }, 150);
+        return;
+      }
 
       // Clean up if this socket previously registered a different phone number
       if (socket.data.phone && socket.data.phone !== phone) {
@@ -227,11 +278,50 @@ function attachSignaling(io) {
       socket.data.displayName = displayName || null;
       socket.data.busy = false;
       socket.data.peerPhone = null;
+      if (clientIp) {
+        userIps.set(phone, clientIp);
+      }
       onlineUsers.set(phone, socket.id);
       signedInUsers.add(phone);
       broadcastOnlineCount();
       flushMissedCalls(phone, socket);
       deliverPendingIncomingCall(phone, socket);
+    });
+
+    socket.on("report-user", async ({ to, toName, from, callType, reason } = {}) => {
+      const reporterId = from || socket.data.phone;
+      const reportedUserId = to ? String(to).trim() : "";
+      if (!reportedUserId) {
+        socket.emit("report-result", { ok: false, error: "Invalid user to report" });
+        return;
+      }
+
+      const targetSocketId = onlineUsers.get(reportedUserId);
+      const targetSock = targetSocketId ? io.sockets.sockets.get(targetSocketId) : null;
+      const reportedIp =
+        targetSock?.data?.clientIp ||
+        (targetSock ? extractClientIp(targetSock) : "") ||
+        userIps.get(reportedUserId) ||
+        "";
+
+      const result = await moderation.recordReport({
+        reporterId,
+        reportedUserId,
+        reportedUserName: toName || targetSock?.data?.displayName || reportedUserId,
+        reportedIp,
+        callType: callType === "video" ? "video" : "audio",
+        reason: reason || "Inappropriate behavior",
+      });
+
+      socket.emit("report-result", result);
+
+      if (result.ok && result.blockedNow) {
+        disconnectBlockedTarget(reportedUserId, result.reportedIp || reportedIp, {
+          message: moderation.getBlockedMessage(),
+          adminEmail: moderation.ADMIN_EMAIL,
+          reason: "reached_report_limit",
+        });
+      }
     });
 
     socket.on("logout", ({ phone } = {}) => {
@@ -723,7 +813,7 @@ function attachSignaling(io) {
     return notified;
   }
 
-  return { onlineUsers, getOnlineStats, rejectCall };
+  return { onlineUsers, getOnlineStats, rejectCall, moderation };
 }
 
 module.exports = {

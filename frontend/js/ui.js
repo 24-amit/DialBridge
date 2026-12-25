@@ -244,6 +244,34 @@ export function resetUI() {
         remoteIndicator.style.display = "none";
     }
 
+    const reportBtn = document.getElementById("reportBtn");
+    if (reportBtn) {
+        reportBtn.disabled = false;
+    }
+    const reportModal = document.getElementById("reportModal");
+    if (reportModal) {
+        reportModal.classList.remove("open");
+    }
+
     setNumber("");
     updateDisplay();
+}
+
+export function showBlockedScreen(message, adminEmail = "amitjangra2004@gmail.com") {
+    const overlay = document.getElementById("blockedOverlay");
+    const msgEl = document.getElementById("blockedMessage");
+    const emailEl = document.getElementById("blockedEmailLink");
+
+    if (msgEl) {
+        msgEl.innerText =
+            message ||
+            `Your account and device IP have been blocked after receiving 5 reports. Contact the administrator at ${adminEmail} to unblock or continue.`;
+    }
+    if (emailEl) {
+        emailEl.innerText = adminEmail;
+        emailEl.href = `mailto:${adminEmail}`;
+    }
+    if (overlay) {
+        overlay.classList.add("open");
+    }
 }

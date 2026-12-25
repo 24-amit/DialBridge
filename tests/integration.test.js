@@ -434,4 +434,72 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     alice.disconnect();
     bob.disconnect();
   });
+
+  it("counts reports and blocks user + device IP after 5 reports with admin email", async () => {
+    const reporter = connectClient();
+    const offender = connectClient({
+      extraHeaders: { "x-forwarded-for": "203.0.113.55" },
+    });
+    await Promise.all([wait(reporter, "connect"), wait(offender, "connect")]);
+
+    reporter.emit("register", { phone: "+917000000001", sessionId: "rep1", displayName: "Reporter" });
+    offender.emit("register", { phone: "+917000000002", sessionId: "off1", displayName: "Offender" });
+    await waitMatching(reporter, "online-users-count", (d) => d.count === 2);
+
+    // First 4 reports increment count without blocking
+    for (let i = 1; i <= 4; i++) {
+      const resP = wait(reporter, "report-result");
+      reporter.emit("report-user", {
+        to: "+917000000002",
+        toName: "Offender",
+        from: "+917000000001",
+        callType: "video",
+        reason: "Abusive language",
+      });
+      const res = await resP;
+      assert.equal(res.ok, true);
+      assert.equal(res.count, i);
+      assert.equal(res.blockedNow, false);
+    }
+
+    // 5th report triggers block for offender and their device IP
+    const res5P = wait(reporter, "report-result");
+    const blockedP = wait(offender, "user-blocked");
+    reporter.emit("report-user", {
+      to: "+917000000002",
+      toName: "Offender",
+      from: "+917000000001",
+      callType: "video",
+      reason: "Harassment",
+    });
+    const res5 = await res5P;
+    assert.equal(res5.count, 5);
+    assert.equal(res5.blockedNow, true);
+
+    const blockedMsg = await blockedP;
+    assert.ok(blockedMsg.message.includes("amitjangra2004@gmail.com"));
+    assert.equal(blockedMsg.adminEmail, "amitjangra2004@gmail.com");
+
+    // Trying to register from the SAME IP with a DIFFERENT phone number is blocked
+    const altAccount = connectClient({
+      extraHeaders: { "x-forwarded-for": "203.0.113.55" },
+    });
+    await wait(altAccount, "connect");
+    const altBlockedP = wait(altAccount, "user-blocked");
+    altAccount.emit("register", { phone: "+917000009999", sessionId: "alt1" });
+    const altBlocked = await altBlockedP;
+    assert.ok(altBlocked.message.includes("amitjangra2004@gmail.com"));
+
+    // Pre-login /check-block endpoint also blocks that IP for any number
+    const checkRes = await fetch(`${baseUrl}/check-block?userId=%2B917000008888`, {
+      headers: { "x-forwarded-for": "203.0.113.55" },
+    });
+    assert.equal(checkRes.status, 200);
+    const checkData = await checkRes.json();
+    assert.equal(checkData.blocked, true);
+    assert.equal(checkData.adminEmail, "amitjangra2004@gmail.com");
+
+    reporter.disconnect();
+    altAccount.disconnect();
+  });
 });

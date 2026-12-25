@@ -1567,3 +1567,158 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     font-weight: 700;
     flex-shrink: 0;
 }
+
+/* ======== REPORT BUTTON, MODAL & BLOCKED OVERLAY ======== */
+.action-circle.report {
+    background: rgba(239, 68, 68, 0.14);
+    color: #ef4444;
+}
+
+#callScreen.video-mode .action-circle.report {
+    background: rgba(239, 68, 68, 0.85);
+    color: white;
+}
+
+.action-circle.report:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.report-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.65);
+    backdrop-filter: blur(4px);
+    z-index: 400;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-4);
+}
+
+.report-modal-backdrop.open {
+    display: flex;
+}
+
+.report-modal-card {
+    width: 100%;
+    max-width: 340px;
+    background: white;
+    color: #0f172a;
+    border-radius: 20px;
+    padding: 22px 20px;
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.report-modal-card h3 {
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: #dc2626;
+}
+
+.report-modal-sub {
+    font-size: var(--text-xs);
+    color: #475569;
+    line-height: 1.45;
+}
+
+.report-reason-select {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 12px;
+    border: 1.5px solid #cbd5e1;
+    background: #f8fafc;
+    color: #0f172a;
+    font-size: var(--text-sm);
+    outline: none;
+}
+
+.report-modal-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.report-cancel-btn,
+.report-submit-btn {
+    padding: 10px 14px;
+    border-radius: 12px;
+    font-size: var(--text-sm);
+    font-weight: 700;
+}
+
+.report-cancel-btn {
+    background: #e2e8f0;
+    color: #334155;
+}
+
+.report-submit-btn {
+    background: #ef4444;
+    color: white;
+}
+
+.blocked-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(160deg, #1f1215 0%, #3b0a12 55%, #111827 100%);
+    z-index: 9999;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-6);
+    text-align: center;
+    color: white;
+}
+
+.blocked-overlay.open {
+    display: flex;
+}
+
+.blocked-card {
+    max-width: 380px;
+    width: 100%;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(248, 113, 113, 0.4);
+    backdrop-filter: blur(12px);
+    border-radius: 24px;
+    padding: 28px 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.blocked-icon {
+    font-size: 46px;
+}
+
+.blocked-card h2 {
+    font-size: 1.4rem;
+    font-weight: 800;
+    color: #fca5a5;
+}
+
+.blocked-card p {
+    font-size: var(--text-sm);
+    color: rgba(255, 255, 255, 0.9);
+    line-height: 1.5;
+}
+
+.blocked-email-link {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 10px 18px;
+    border-radius: 999px;
+    background: #ef4444;
+    color: white;
+    font-size: var(--text-sm);
+    font-weight: 700;
+    text-decoration: none;
+    word-break: break-all;
+}

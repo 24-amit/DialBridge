@@ -9,7 +9,7 @@ import {
 } from "./state.js";
 
 import { Store } from "./storage.js";
-import { switchTab } from "./ui.js";
+import { switchTab, showBlockedScreen } from "./ui.js";
 import { loadCallHistory } from "./history.js";
 import { enableDialpadKeyboard } from "./dialpad.js";
 import { setupSocketEvents, handleNativeCallAction } from "./socket.js";
@@ -44,7 +44,25 @@ import {
     GoogleAuthProvider
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-window.sendOTP = () => {
+async function checkIfBlocked(userId = "") {
+    try {
+        const qs = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+        const res = await fetch(`https://dialbridge.onrender.com/check-block${qs}`, {
+            cache: "no-store"
+        });
+        if (!res.ok) return false;
+        const data = await res.json();
+        if (data?.blocked) {
+            showBlockedScreen(data.message, data.adminEmail || "amitjangra2004@gmail.com");
+            return true;
+        }
+    } catch (_) {
+        // Fallback to server-side socket check during register
+    }
+    return false;
+}
+
+window.sendOTP = async () => {
     let phone = document.getElementById('phone').value.trim().replace(/\D/g, "");
     const message = document.getElementById('msg');
 
@@ -54,7 +72,12 @@ window.sendOTP = () => {
         return;
     }
 
-    Store.setItem("tempPhone", "+91" + phone);
+    const fullPhone = "+91" + phone;
+    if (await checkIfBlocked(fullPhone)) {
+        return;
+    }
+
+    Store.setItem("tempPhone", fullPhone);
 
     document.querySelector('.login-box').classList.add('hidden');
     document.getElementById('otpBox').classList.remove('hidden');
@@ -74,10 +97,14 @@ window.verifyOTP = async () => {
 
     try {
         if (otp === "123456") {
-            setMyNumber(Store.getItem("tempPhone"));
-            if (!myNumber) {
+            const candidate = Store.getItem("tempPhone");
+            if (!candidate) {
                 throw new Error("Phone number missing");
             }
+            if (await checkIfBlocked(candidate)) {
+                return;
+            }
+            setMyNumber(candidate);
             Store.setItem("userNumber", myNumber);
 
             message.innerText = "Login Successful";
@@ -185,6 +212,11 @@ window.loginWithGoogle = async () => {
     message.innerText = "Signing in with Google...";
     message.className = "";
 
+    if (await checkIfBlocked("")) {
+        message.innerText = "";
+        return;
+    }
+
     try {
         let user;
         const nativeAuth = window.Capacitor?.Plugins?.FirebaseAuthentication;
@@ -235,6 +267,11 @@ window.loginAsGuest = async () => {
     message.innerText = "Signing in as Guest...";
     message.className = "";
 
+    if (await checkIfBlocked("")) {
+        message.innerText = "";
+        return;
+    }
+
     let guestId;
     try {
         const result = await signInAnonymously(auth);
@@ -242,6 +279,11 @@ window.loginAsGuest = async () => {
     } catch (error) {
         console.warn("Firebase anonymous auth unavailable, using local guest ID:", error?.code || error);
         guestId = "guest_" + Math.floor(100000 + Math.random() * 900000);
+    }
+
+    if (await checkIfBlocked(guestId)) {
+        message.innerText = "";
+        return;
     }
 
     setMyNumber(guestId);

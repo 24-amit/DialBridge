@@ -39,7 +39,8 @@ import {
     showCallScreen,
     updateOnlineUsersUI,
     appendChatMessage,
-    updateChatBadge
+    updateChatBadge,
+    showBlockedScreen
 } from "./ui.js";
 import { handleForcedLogout } from "./auth.js";
 import { formatCaller } from "./firebase.js";
@@ -89,6 +90,42 @@ export function setupSocketEvents() {
 
     socket.on("force-logout", (data) => {
         handleForcedLogout(data?.reason || "Your account was opened on another device");
+    });
+
+    socket.on("report-result", (result = {}) => {
+        if (result.ok) {
+            alert(result.message || `Report submitted (${result.count}/${result.threshold || 5}).`);
+        } else {
+            const btn = document.getElementById("reportBtn");
+            if (btn) btn.disabled = false;
+            alert(result.error || "Could not submit report");
+        }
+    });
+
+    socket.on("user-blocked", (data = {}) => {
+        stopRingtones();
+        closeIncomingCallNotification();
+        setCallState("IDLE");
+        cleanupCall();
+        stopTimer();
+        try {
+            if (socket?.io?.opts) {
+                socket.io.opts.reconnection = false;
+            }
+            socket.disconnect();
+        } catch (_) {
+            // Ignore
+        }
+        try {
+            localStorage.removeItem("userNumber");
+            localStorage.removeItem("tempPhone");
+            localStorage.removeItem("userDisplayName");
+            localStorage.removeItem("userAuthType");
+            document.documentElement.classList.remove("has-session");
+        } catch (_) {
+            // Ignore
+        }
+        showBlockedScreen(data.message, data.adminEmail || "amitjangra2004@gmail.com");
     });
 
     socket.on("missed-calls", (calls) => {

@@ -296,7 +296,7 @@ describe("Module Connectivity & Project Integrity Tests", () => {
 
   it("all frontend/index.html, manifest.json, and service-worker.js asset paths exist", () => {
     const indexHtml = fs.readFileSync(path.join(FRONTEND_DIR, "index.html"), "utf8");
-    for (const m of indexHtml.matchAll(/(?:href|src)=["'](?!https?:\/\/)([^"']+)["']/g)) {
+    for (const m of indexHtml.matchAll(/(?:href|src)=["'](?!https?:\/\/|mailto:|tel:|#)([^"']+)["']/g)) {
       const assetPath = path.join(FRONTEND_DIR, m[1].replace(/^\.\//, ""));
       assert.ok(fs.existsSync(assetPath), `index.html references missing asset: ${m[1]}`);
     }

@@ -5,6 +5,7 @@ const { Server } = require("socket.io");
 const path = require("path");
 const { attachSignaling } = require("./signaling");
 const { initPushIfConfigured, getPushDiagnostics } = require("./push");
+const { extractClientIp } = require("./moderation");
 
 function createServer() {
   const app = express();
@@ -49,6 +50,18 @@ function createServer() {
     const from = req.body?.from ? String(req.body.from).trim() : "";
     const notified = signaling.rejectCall({ to, from });
     res.json({ ok: true, notified });
+  });
+
+  // Pre-login check so blocked users/device IPs cannot register with any number
+  app.get("/check-block", async (req, res) => {
+    try {
+      const userId = req.query?.userId ? String(req.query.userId).trim() : "";
+      const ip = extractClientIp(req);
+      const status = await signaling.moderation.isBlocked({ userId, ip });
+      res.json(status);
+    } catch (err) {
+      res.status(500).json({ blocked: false, error: err.message });
+    }
   });
 
   return { app, server, io, signaling };

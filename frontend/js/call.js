@@ -535,6 +535,42 @@ window.sendChatMessage = () => {
     input.value = "";
 };
 
+window.openReportModal = () => {
+    const targetUser = currentCallUser || caller;
+    if (!targetUser) return;
+    const modal = document.getElementById("reportModal");
+    if (modal) modal.classList.add("open");
+};
+
+window.closeReportModal = () => {
+    const modal = document.getElementById("reportModal");
+    if (modal) modal.classList.remove("open");
+};
+
+window.submitReport = () => {
+    const targetUser = currentCallUser || caller;
+    const targetName = currentCallUserName || callerName || formatCaller(targetUser);
+    if (!targetUser || !socket?.connected) {
+        alert("Unable to submit report right now");
+        return;
+    }
+
+    const reasonSelect = document.getElementById("reportReasonSelect");
+    const reason = reasonSelect?.value || "Inappropriate behavior";
+
+    socket.emit("report-user", {
+        to: targetUser,
+        toName: targetName,
+        from: myNumber,
+        callType: callType === "video" ? "video" : "audio",
+        reason
+    });
+
+    const btn = document.getElementById("reportBtn");
+    if (btn) btn.disabled = true;
+    window.closeReportModal();
+};
+
 export async function saveCallLog(callerId, receiverId, duration, callerDisplayName = null, receiverDisplayName = null, mode = "audio") {
     await addDoc(collection(db, "call_logs"), {
         caller: callerId,

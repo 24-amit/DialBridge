@@ -327,6 +327,17 @@
                             </button>
                             <span class="action-label">Speaker</span>
                         </div>
+                        <div class="action-btn">
+                            <button id="reportBtn" class="action-circle report" onclick="openReportModal()"
+                                aria-label="Report user" title="Report user">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round">
+                                    <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+                                    <line x1="4" y1="22" x2="4" y2="15" />
+                                </svg>
+                            </button>
+                            <span class="action-label">Report</span>
+                        </div>
                     </div>
 
                     <!-- Slide-up In-Call Chat Panel -->
@@ -388,6 +399,39 @@
 
         <audio id="remoteAudio" autoplay playsinline webkit-playsinline controls style="display:none">
         </audio>
+    </div>
+
+    <!-- Report User Modal -->
+    <div id="reportModal" class="report-modal-backdrop" role="dialog" aria-modal="true" aria-label="Report user">
+        <div class="report-modal-card">
+            <h3>Report User</h3>
+            <p class="report-modal-sub">Select a reason. Reports are saved for review. Users reaching 5 reports are blocked by device IP.</p>
+            <select id="reportReasonSelect" class="report-reason-select" aria-label="Report reason">
+                <option value="Abusive language">Abusive language</option>
+                <option value="Inappropriate behavior or video">Inappropriate behavior or video</option>
+                <option value="Harassment">Harassment</option>
+                <option value="Spam or scam">Spam or scam</option>
+                <option value="Other">Other</option>
+            </select>
+            <div class="report-modal-actions">
+                <button type="button" class="report-cancel-btn" onclick="closeReportModal()">Cancel</button>
+                <button type="button" class="report-submit-btn" onclick="submitReport()">Submit Report</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Blocked Device / Account Overlay -->
+    <div id="blockedOverlay" class="blocked-overlay" role="alertdialog" aria-modal="true" aria-label="Account blocked">
+        <div class="blocked-card">
+            <div class="blocked-icon" aria-hidden="true">⛔</div>
+            <h2>Access Blocked</h2>
+            <p id="blockedMessage">
+                Your account and device IP have been blocked after receiving 5 reports. Contact the administrator to unblock or continue.
+            </p>
+            <a id="blockedEmailLink" href="mailto:amitjangra2004@gmail.com" class="blocked-email-link">
+                amitjangra2004@gmail.com
+            </a>
+        </div>
     </div>
 
     <!-- ======== SCRIPTS ======== -->
