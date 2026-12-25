@@ -394,6 +394,7 @@ export function handleForcedLogout(reason = "Your account was opened on another 
     Store.removeItem("tempPhone");
     Store.removeItem("userDisplayName");
     Store.removeItem("userAuthType");
+    document.documentElement.classList.remove("has-session");
     signOut(auth).catch(() => {});
     window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut?.().catch(() => {});
     setMyNumber(null);
@@ -436,6 +437,7 @@ window.logout = async () => {
     Store.removeItem("tempPhone");
     Store.removeItem("userDisplayName");
     Store.removeItem("userAuthType");
+    document.documentElement.classList.remove("has-session");
     setMyNumber(null);
     location.reload();
 };
@@ -463,11 +465,11 @@ export async function startApp() {
     loadCallHistory(myNumber);
     bindReconnectListeners();
 
-    // Connect Socket.IO immediately so single-session logout, online count, and random call work even if RTDB is slow
+    // Connect Socket.IO with polling fallback so strict networks don't flicker offline
     setSocket(
         io("https://dialbridge.onrender.com", {
             query: { userId: myNumber },
-            transports: ["websocket"]
+            transports: ["websocket", "polling"]
         })
     );
 

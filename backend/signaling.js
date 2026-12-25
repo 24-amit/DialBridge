@@ -22,9 +22,11 @@ const MAX_MISSED_PER_USER = 20;
 const MISSED_TTL_MS = 24 * 60 * 60 * 1000;
 
 const {
+  isPushConfigured,
   saveFcmToken,
   deleteFcmToken,
   sendIncomingCallPush,
+  sendCancelCallPush,
 } = require("./push");
 
 const PENDING_CALL_TTL_MS = 30 * 1000;
@@ -368,6 +370,7 @@ function attachSignaling(io) {
       }
 
       setCallBusy(socket, callerPhone, receiverSock, to);
+      receiverSock.data.pushDispatched = Boolean(fcmTokens.has(to) || isPushConfigured());
       broadcastOnlineCount();
 
       socket.emit("call-ringing", {
@@ -417,6 +420,7 @@ function attachSignaling(io) {
       const resolvedCallerName = fromName || socket.data.displayName || null;
       const resolvedPeerName = pick.socket.data.displayName || null;
       setCallBusy(socket, callerPhone, pick.socket, pick.phone, "RINGING", true);
+      pick.socket.data.pushDispatched = Boolean(fcmTokens.has(pick.phone) || isPushConfigured());
       broadcastOnlineCount();
 
       socket.emit("random-call-matched", { to: pick.phone, toName: resolvedPeerName });
@@ -506,6 +510,9 @@ function attachSignaling(io) {
 
     socket.on("end-call", ({ to, from } = {}) => {
       const callerPhone = from || socket.data.phone;
+      const wasRingingTo =
+        (socket.data.role === "caller" && socket.data.peerState === "RINGING" && to) ||
+        null;
       if (to) clearPendingIncomingCall(to);
       if (socket.data.peerPhone) clearPendingIncomingCall(socket.data.peerPhone);
 
@@ -518,18 +525,34 @@ function attachSignaling(io) {
       if (socket.data.peerPhone === to || !to) {
         socket.data.busy = false;
         socket.data.peerPhone = null;
+        socket.data.role = null;
+        socket.data.peerState = null;
+        socket.data.pushDispatched = false;
       }
       if (receiverSock) {
         receiverSock.data.busy = false;
         receiverSock.data.peerPhone = null;
+        receiverSock.data.role = null;
+        receiverSock.data.peerState = null;
+        receiverSock.data.pushDispatched = false;
       }
       if (callerSock) {
         callerSock.data.busy = false;
         callerSock.data.peerPhone = null;
+        callerSock.data.role = null;
+        callerSock.data.peerState = null;
+        callerSock.data.pushDispatched = false;
       }
 
       if (receiverId) io.to(receiverId).emit("call-ended");
       if (callerId && callerId !== receiverId) io.to(callerId).emit("call-ended");
+      if (wasRingingTo) {
+        sendCancelCallPush({
+          token: fcmTokens.get(wasRingingTo),
+          to: wasRingingTo,
+          callerId: callerPhone,
+        }).catch(() => {});
+      }
       broadcastOnlineCount();
     });
 
@@ -540,7 +563,11 @@ function attachSignaling(io) {
         socket.data.role === "callee" &&
         socket.data.peerState === "RINGING" &&
         peerPhone &&
-        fcmTokens.has(phone);
+        (fcmTokens.has(phone) || socket.data.pushDispatched);
+      const isRingingCaller =
+        socket.data.role === "caller" &&
+        socket.data.peerState === "RINGING" &&
+        Boolean(peerPhone);
 
       // Only clean up onlineUsers if this socket is still the active one for that phone
       if (phone && onlineUsers.get(phone) === socket.id) {
@@ -567,6 +594,11 @@ function attachSignaling(io) {
                 broadcastOnlineCount();
               }
               queueMissedCall(phone, { from: peerPhone, fromName: callerName, isRandom });
+              sendCancelCallPush({
+                token: fcmTokens.get(phone),
+                to: phone,
+                callerId: peerPhone,
+              }).catch(() => {});
               if (callerSock.connected) {
                 callerSock.emit("user-offline");
               }
@@ -587,6 +619,13 @@ function attachSignaling(io) {
 
         if (peerPhone) {
           clearPendingIncomingCall(peerPhone);
+          if (isRingingCaller) {
+            sendCancelCallPush({
+              token: fcmTokens.get(peerPhone),
+              to: peerPhone,
+              callerId: phone,
+            }).catch(() => {});
+          }
         }
         clearCallPair(phone, socket, true);
         broadcastOnlineCount();

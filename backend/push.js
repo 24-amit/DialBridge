@@ -199,6 +199,34 @@ async function listRegisteredTokenPhones() {
   }
 }
 
+async function sendCancelCallPush({ token, to, callerId }) {
+  initPushIfConfigured();
+  if (!messaging || !to) return false;
+
+  const targetToken = token || (await getStoredFcmToken(to));
+  if (!targetToken) return false;
+
+  try {
+    await messaging.send({
+      token: targetToken,
+      android: {
+        priority: "high",
+        ttl: 15 * 1000,
+      },
+      data: {
+        type: "cancel_call",
+        callerId: String(callerId || ""),
+        ts: String(Date.now()),
+      },
+    });
+    console.log(`FCM cancel_call push sent to ${to}`);
+    return true;
+  } catch (err) {
+    console.error(`FCM cancel_call push failed for ${to}:`, err.code || err.message);
+    return false;
+  }
+}
+
 module.exports = {
   initPushIfConfigured,
   isPushConfigured,
@@ -208,4 +236,5 @@ module.exports = {
   getStoredFcmToken,
   listRegisteredTokenPhones,
   sendIncomingCallPush,
+  sendCancelCallPush,
 };

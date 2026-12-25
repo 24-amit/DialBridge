@@ -15,6 +15,17 @@
 
     <link rel="stylesheet" href="css/style.css">
     <link rel="stylesheet" href="css/android-style.css">
+    <style>
+        html.has-session #login { display: none !important; }
+        html.has-session #app { display: block !important; }
+    </style>
+    <script>
+        try {
+            if (localStorage.getItem("userNumber")) {
+                document.documentElement.classList.add("has-session");
+            }
+        } catch (_) {}
+    </script>
 </head>
 
 <body>

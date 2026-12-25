@@ -40,6 +40,12 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         if (data == null || data.isEmpty()) return;
 
         String type = data.get("type");
+        if ("cancel_call".equals(type)) {
+            cancelIncomingCallNotification(this);
+            String callerId = data.get("callerId");
+            DialBridgePushPlugin.emitCallAction("decline", callerId != null ? callerId : "", "", false);
+            return;
+        }
         if (!"incoming_call".equals(type)) return;
 
         // If the app UI is already open in foreground, Socket.IO shows the full-screen overlay directly
