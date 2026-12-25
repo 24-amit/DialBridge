@@ -535,9 +535,41 @@ window.sendChatMessage = () => {
     input.value = "";
 };
 
+window.handleReportReasonChange = () => {
+    const select = document.getElementById("reportReasonSelect");
+    const otherInput = document.getElementById("reportOtherReason");
+    const errEl = document.getElementById("reportReasonError");
+    const isOther = select?.value === "Other";
+
+    if (otherInput) {
+        otherInput.classList.toggle("visible", isOther);
+        if (isOther) {
+            setTimeout(() => otherInput.focus(), 50);
+        } else {
+            otherInput.value = "";
+        }
+    }
+    if (errEl) {
+        errEl.innerText = "";
+        errEl.classList.remove("visible");
+    }
+};
+
 window.openReportModal = () => {
     const targetUser = currentCallUser || caller;
     if (!targetUser) return;
+    const select = document.getElementById("reportReasonSelect");
+    const otherInput = document.getElementById("reportOtherReason");
+    const errEl = document.getElementById("reportReasonError");
+    if (select) select.selectedIndex = 0;
+    if (otherInput) {
+        otherInput.value = "";
+        otherInput.classList.remove("visible");
+    }
+    if (errEl) {
+        errEl.innerText = "";
+        errEl.classList.remove("visible");
+    }
     const modal = document.getElementById("reportModal");
     if (modal) modal.classList.add("open");
 };
@@ -556,7 +588,28 @@ window.submitReport = () => {
     }
 
     const reasonSelect = document.getElementById("reportReasonSelect");
-    const reason = reasonSelect?.value || "Inappropriate behavior";
+    const otherInput = document.getElementById("reportOtherReason");
+    const errEl = document.getElementById("reportReasonError");
+    const selected = reasonSelect?.value || "Inappropriate behavior";
+
+    let reason = selected;
+    if (selected === "Other") {
+        const custom = otherInput?.value?.trim() || "";
+        if (!custom) {
+            if (errEl) {
+                errEl.innerText = "Please enter a reason before submitting.";
+                errEl.classList.add("visible");
+            }
+            otherInput?.focus();
+            return;
+        }
+        reason = custom.slice(0, 200);
+    }
+
+    if (errEl) {
+        errEl.innerText = "";
+        errEl.classList.remove("visible");
+    }
 
     socket.emit("report-user", {
         to: targetUser,

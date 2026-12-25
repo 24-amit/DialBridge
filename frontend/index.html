@@ -406,13 +406,15 @@
         <div class="report-modal-card">
             <h3>Report User</h3>
             <p class="report-modal-sub">Select a reason. Reports are saved for review. Users reaching 5 reports are blocked by the platform.</p>
-            <select id="reportReasonSelect" class="report-reason-select" aria-label="Report reason">
+            <select id="reportReasonSelect" class="report-reason-select" aria-label="Report reason" onchange="handleReportReasonChange()">
                 <option value="Abusive language">Abusive language</option>
                 <option value="Inappropriate behavior or video">Inappropriate behavior or video</option>
                 <option value="Harassment">Harassment</option>
                 <option value="Spam or scam">Spam or scam</option>
                 <option value="Other">Other</option>
             </select>
+            <input type="text" id="reportOtherReason" class="report-other-input" placeholder="Please enter your reason..." maxlength="200" aria-label="Custom report reason" autocomplete="off">
+            <p id="reportReasonError" class="report-reason-error" role="alert"></p>
             <div class="report-modal-actions">
                 <button type="button" class="report-cancel-btn" onclick="closeReportModal()">Cancel</button>
                 <button type="button" class="report-submit-btn" onclick="submitReport()">Submit Report</button>
