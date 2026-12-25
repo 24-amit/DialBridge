@@ -61,12 +61,13 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         }
         String calleeId = data.get("calleeId");
         boolean isRandom = "true".equals(data.get("isRandom"));
+        String callType = "video".equals(data.get("callType")) ? "video" : "audio";
         String callerLabel = (fromName != null && !fromName.isEmpty())
                 ? fromName
                 : (from != null && !from.isEmpty() ? from : "DialBridge User");
 
         wakeScreenBriefly();
-        showIncomingCallNotification(callerLabel, from, calleeId, isRandom);
+        showIncomingCallNotification(callerLabel, from, calleeId, isRandom, callType);
     }
 
     private void wakeScreenBriefly() {
@@ -100,7 +101,7 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
                 "Incoming Calls",
                 NotificationManager.IMPORTANCE_HIGH
         );
-        channel.setDescription("Full-screen incoming voice call alerts");
+        channel.setDescription("Full-screen incoming voice and video call alerts");
         channel.setSound(ringtoneUri, attrs);
         channel.enableVibration(true);
         channel.setVibrationPattern(new long[]{0, 400, 200, 400});
@@ -109,7 +110,7 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         manager.createNotificationChannel(channel);
     }
 
-    private Intent buildMainActivityCallIntent(String action, String callerId, String callerLabel, String calleeId, boolean isRandom) {
+    private Intent buildMainActivityCallIntent(String action, String callerId, String callerLabel, String calleeId, boolean isRandom, String callType) {
         Intent intent = new Intent(this, MainActivity.class);
         intent.setAction(action);
         intent.setFlags(
@@ -120,10 +121,11 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         intent.putExtra("incoming_call_name", callerLabel != null ? callerLabel : "");
         intent.putExtra("incoming_call_callee", calleeId != null ? calleeId : "");
         intent.putExtra("incoming_call_random", isRandom);
+        intent.putExtra("incoming_call_type", "video".equals(callType) ? "video" : "audio");
         return intent;
     }
 
-    private void showIncomingCallNotification(String callerLabel, String from, String calleeId, boolean isRandom) {
+    private void showIncomingCallNotification(String callerLabel, String from, String calleeId, boolean isRandom, String callType) {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
@@ -139,7 +141,8 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
                 from,
                 callerLabel,
                 calleeId,
-                isRandom
+                isRandom,
+                callType
         );
         PendingIntent showPendingIntent = PendingIntent.getActivity(this, 0, showIntent, flags);
 
@@ -148,7 +151,8 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
                 from,
                 callerLabel,
                 calleeId,
-                isRandom
+                isRandom,
+                callType
         );
         PendingIntent answerPendingIntent = PendingIntent.getActivity(this, 2, answerIntent, flags);
 
@@ -158,10 +162,14 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         declineIntent.putExtra("incoming_call_name", callerLabel != null ? callerLabel : "");
         declineIntent.putExtra("incoming_call_callee", calleeId != null ? calleeId : "");
         declineIntent.putExtra("incoming_call_random", isRandom);
+        declineIntent.putExtra("incoming_call_type", "video".equals(callType) ? "video" : "audio");
         PendingIntent declinePendingIntent = PendingIntent.getBroadcast(this, 1, declineIntent, flags);
 
         Uri ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
-        String title = isRandom ? "Incoming Random Call" : "Incoming DialBridge Call";
+        boolean isVideo = "video".equals(callType);
+        String title = isRandom
+                ? (isVideo ? "Incoming Random Video Call" : "Incoming Random Call")
+                : (isVideo ? "Incoming Video Call" : "Incoming DialBridge Call");
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CALL_CHANNEL_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)

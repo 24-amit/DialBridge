@@ -54,6 +54,7 @@ public class DialBridgePushPlugin extends Plugin {
         String from = intent.getStringExtra("incoming_call_from");
         String fromName = intent.getStringExtra("incoming_call_name");
         boolean isRandom = intent.getBooleanExtra("incoming_call_random", false);
+        String callType = intent.getStringExtra("incoming_call_type");
 
         // Clear extras so configuration changes do not replay the action
         intent.removeExtra("incoming_call_action");
@@ -61,16 +62,22 @@ public class DialBridgePushPlugin extends Plugin {
         intent.removeExtra("incoming_call_name");
         intent.removeExtra("incoming_call_random");
         intent.removeExtra("incoming_call_callee");
+        intent.removeExtra("incoming_call_type");
 
-        emitCallAction(action, from, fromName, isRandom);
+        emitCallAction(action, from, fromName, isRandom, callType);
     }
 
     public static void emitCallAction(String action, String from, String fromName, boolean isRandom) {
+        emitCallAction(action, from, fromName, isRandom, "audio");
+    }
+
+    public static void emitCallAction(String action, String from, String fromName, boolean isRandom, String callType) {
         JSObject data = new JSObject();
         data.put("action", action != null ? action : "show");
         data.put("from", from != null ? from : "");
         data.put("fromName", fromName != null ? fromName : "");
         data.put("isRandom", isRandom);
+        data.put("callType", "video".equals(callType) ? "video" : "audio");
         data.put("ts", System.currentTimeMillis());
 
         pendingCallAction = data;

@@ -62,13 +62,14 @@ function attachSignaling(io) {
     }
 
     clearPendingIncomingCall(phone);
-    setCallBusy(callerSock, pending.from, receiverSock, phone);
+    setCallBusy(callerSock, pending.from, receiverSock, phone, "RINGING", pending.isRandom, pending.callType);
     broadcastOnlineCount();
 
     receiverSock.emit("incoming-call", {
       from: pending.from,
       fromName: pending.fromName,
       isRandom: Boolean(pending.isRandom),
+      callType: pending.callType || "audio",
     });
   }
 
@@ -137,13 +138,15 @@ function attachSignaling(io) {
     io.emit("online-users-count", getOnlineStats());
   }
 
-  function setCallBusy(socketA, phoneA, socketB, phoneB, peerState = "RINGING", isRandom = false) {
+  function setCallBusy(socketA, phoneA, socketB, phoneB, peerState = "RINGING", isRandom = false, callType = "audio") {
+    const safeType = callType === "video" ? "video" : "audio";
     if (socketA) {
       socketA.data.busy = true;
       socketA.data.peerPhone = phoneB || null;
       socketA.data.role = "caller";
       socketA.data.peerState = peerState;
       socketA.data.isRandom = Boolean(isRandom);
+      socketA.data.callType = safeType;
     }
     if (socketB) {
       socketB.data.busy = true;
@@ -151,6 +154,7 @@ function attachSignaling(io) {
       socketB.data.role = "callee";
       socketB.data.peerState = peerState;
       socketB.data.isRandom = Boolean(isRandom);
+      socketB.data.callType = safeType;
     }
   }
 
@@ -163,6 +167,7 @@ function attachSignaling(io) {
       sock.data.role = null;
       sock.data.peerState = null;
       sock.data.isRandom = false;
+      sock.data.callType = "audio";
     }
 
     if (peerPhone) {
@@ -275,12 +280,13 @@ function attachSignaling(io) {
       }
     });
 
-    socket.on("call-user", async ({ to, from, fromName } = {}) => {
+    socket.on("call-user", async ({ to, from, fromName, callType } = {}) => {
       if (!to) {
         socket.emit("user-offline");
         return;
       }
 
+      const safeCallType = callType === "video" ? "video" : "audio";
       const receiverId = onlineUsers.get(to);
       const receiverSock = receiverId ? io.sockets.sockets.get(receiverId) : null;
       const callerPhone = from || socket.data.phone;
@@ -293,6 +299,7 @@ function attachSignaling(io) {
           from: callerPhone,
           fromName: resolvedCallerName,
           isRandom: false,
+          callType: safeCallType,
         }).catch(() => false);
 
         // Caller may have hung up or callee may have connected during async push send
@@ -304,23 +311,25 @@ function attachSignaling(io) {
             socket.emit("call-rejected", { from: to, reason: "busy" });
             return;
           }
-          setCallBusy(socket, callerPhone, freshReceiverSock, to);
+          setCallBusy(socket, callerPhone, freshReceiverSock, to, "RINGING", false, safeCallType);
           broadcastOnlineCount();
           socket.emit("call-ringing", {
             to,
             toName: freshReceiverSock.data.displayName || null,
+            callType: safeCallType,
           });
           freshReceiverSock.emit("incoming-call", {
             from: callerPhone,
             fromName: resolvedCallerName,
             isRandom: false,
+            callType: safeCallType,
           });
           return;
         }
 
         if (pushSent) {
           clearPendingIncomingCall(to);
-          setCallBusy(socket, callerPhone, null, to);
+          setCallBusy(socket, callerPhone, null, to, "RINGING", false, safeCallType);
           broadcastOnlineCount();
 
           const timer = setTimeout(() => {
@@ -346,12 +355,13 @@ function attachSignaling(io) {
             from: callerPhone,
             fromName: resolvedCallerName,
             isRandom: false,
+            callType: safeCallType,
             callerSocketId: socket.id,
             ts: Date.now(),
             timer,
           });
 
-          socket.emit("call-ringing", { to, toName: null });
+          socket.emit("call-ringing", { to, toName: null, callType: safeCallType });
           return;
         }
 
@@ -369,18 +379,20 @@ function attachSignaling(io) {
         return;
       }
 
-      setCallBusy(socket, callerPhone, receiverSock, to);
+      setCallBusy(socket, callerPhone, receiverSock, to, "RINGING", false, safeCallType);
       receiverSock.data.pushDispatched = Boolean(fcmTokens.has(to) || isPushConfigured());
       broadcastOnlineCount();
 
       socket.emit("call-ringing", {
         to,
         toName: receiverSock.data.displayName || null,
+        callType: safeCallType,
       });
       receiverSock.emit("incoming-call", {
         from: callerPhone,
         fromName: resolvedCallerName,
         isRandom: false,
+        callType: safeCallType,
       });
       // DialBridgeMessagingService ignores this push if MainActivity is already in foreground
       sendIncomingCallPush({
@@ -389,10 +401,11 @@ function attachSignaling(io) {
         from: callerPhone,
         fromName: resolvedCallerName,
         isRandom: false,
+        callType: safeCallType,
       }).catch(() => {});
     });
 
-    socket.on("random-call", ({ from, fromName } = {}) => {
+    socket.on("random-call", ({ from, fromName, callType } = {}) => {
       const callerPhone = from || socket.data.phone;
       if (!callerPhone) {
         socket.emit("no-users-available");
@@ -403,6 +416,7 @@ function attachSignaling(io) {
         return;
       }
 
+      const safeCallType = callType === "video" ? "video" : "audio";
       const entries = pruneAndGetOnlineEntries();
       const candidates = entries.filter(
         ({ phone, socket: candidateSock }) =>
@@ -419,16 +433,25 @@ function attachSignaling(io) {
 
       const resolvedCallerName = fromName || socket.data.displayName || null;
       const resolvedPeerName = pick.socket.data.displayName || null;
-      setCallBusy(socket, callerPhone, pick.socket, pick.phone, "RINGING", true);
+      setCallBusy(socket, callerPhone, pick.socket, pick.phone, "RINGING", true, safeCallType);
       pick.socket.data.pushDispatched = Boolean(fcmTokens.has(pick.phone) || isPushConfigured());
       broadcastOnlineCount();
 
-      socket.emit("random-call-matched", { to: pick.phone, toName: resolvedPeerName });
-      socket.emit("call-ringing", { to: pick.phone, toName: resolvedPeerName });
+      socket.emit("random-call-matched", {
+        to: pick.phone,
+        toName: resolvedPeerName,
+        callType: safeCallType,
+      });
+      socket.emit("call-ringing", {
+        to: pick.phone,
+        toName: resolvedPeerName,
+        callType: safeCallType,
+      });
       pick.socket.emit("incoming-call", {
         from: callerPhone,
         fromName: resolvedCallerName,
         isRandom: true,
+        callType: safeCallType,
       });
       sendIncomingCallPush({
         token: fcmTokens.get(pick.phone),
@@ -436,26 +459,47 @@ function attachSignaling(io) {
         from: callerPhone,
         fromName: resolvedCallerName,
         isRandom: true,
+        callType: safeCallType,
       }).catch(() => {});
     });
 
-    socket.on("call-accepted", ({ to, from } = {}) => {
+    socket.on("call-accepted", ({ to, from, callType } = {}) => {
       const receiverPhone = from || socket.data.phone;
       if (receiverPhone) {
         clearPendingIncomingCall(receiverPhone);
       }
       const callerId = onlineUsers.get(to);
       const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
+      const resolvedType =
+        (callType === "video" || callerSock?.data?.callType === "video" || socket.data.callType === "video")
+          ? "video"
+          : "audio";
       if (callerSock && receiverPhone) {
-        setCallBusy(callerSock, to, socket, receiverPhone, "CONNECTED", callerSock.data.isRandom);
+        setCallBusy(callerSock, to, socket, receiverPhone, "CONNECTED", callerSock.data.isRandom, resolvedType);
         broadcastOnlineCount();
       }
       if (callerId) {
         io.to(callerId).emit("call-accepted", {
           from: receiverPhone || null,
           fromName: socket.data.displayName || null,
+          callType: resolvedType,
         });
       }
+    });
+
+    socket.on("chat-message", ({ to, text, from, fromName, ts } = {}) => {
+      const cleanText = typeof text === "string" ? text.trim().slice(0, 500) : "";
+      if (!to || !cleanText) return;
+      const targetSocketId = onlineUsers.get(to);
+      if (!targetSocketId) return;
+      const senderPhone = from || socket.data.phone || "";
+      const senderName = fromName || socket.data.displayName || senderPhone;
+      io.to(targetSocketId).emit("chat-message", {
+        from: senderPhone,
+        fromName: senderName,
+        text: cleanText,
+        ts: typeof ts === "number" ? ts : Date.now(),
+      });
     });
 
     socket.on("call-rejected", ({ to, from } = {}) => {
@@ -580,6 +624,7 @@ function attachSignaling(io) {
           const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
           if (callerSock && callerSock.data.peerPhone === phone) {
             const isRandom = Boolean(socket.data.isRandom);
+            const callType = socket.data.callType || "audio";
             const callerName = callerSock.data.displayName || null;
             clearPendingIncomingCall(phone);
             const timer = setTimeout(() => {
@@ -591,6 +636,7 @@ function attachSignaling(io) {
                 callerSock.data.peerPhone = null;
                 callerSock.data.role = null;
                 callerSock.data.peerState = null;
+                callerSock.data.callType = "audio";
                 broadcastOnlineCount();
               }
               queueMissedCall(phone, { from: peerPhone, fromName: callerName, isRandom });
@@ -608,6 +654,7 @@ function attachSignaling(io) {
               from: peerPhone,
               fromName: callerName,
               isRandom,
+              callType,
               callerSocketId: callerSock.id,
               ts: Date.now(),
               timer,

@@ -175,6 +175,26 @@
                                     class="key-alpha">&nbsp;</span></div>
                         </div>
 
+                        <!-- Video Quick Actions (Omegle-style Random Video + Dialed Video Call) -->
+                        <div class="video-actions-row">
+                            <button id="randomVideoBtn" type="button" class="video-pill-btn random" onclick="makeRandomVideoCall()" aria-label="Random video call">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="23 7 16 12 23 17 23 7" />
+                                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                                </svg>
+                                <span>Random Video</span>
+                            </button>
+                            <button id="videoCallBtn" type="button" class="video-pill-btn dial" onclick="makeVideoCall()" aria-label="Video call dialed number">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <polygon points="23 7 16 12 23 17 23 7" />
+                                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                                </svg>
+                                <span>Video Call</span>
+                            </button>
+                        </div>
+
                         <!-- Action Row (3-Column Grid Aligned with Keypad) -->
                         <div class="action-row">
                             <!-- Column 1: Random Call (Aligned under '*') -->
@@ -215,6 +235,9 @@
 
                 <!-- CALL SCREEN -->
                 <div id="callScreen" class="card call-screen-inner">
+                    <video id="remoteVideo" class="remote-video" autoplay playsinline muted></video>
+                    <video id="localVideo" class="local-video mirror" autoplay playsinline muted></video>
+
                     <div class="call-avatar-wrap">
                         <div class="avatar-ring"></div>
                         <div class="call-avatar" id="callAvatar">
@@ -226,7 +249,7 @@
                             </div>
                         </div>
                     </div>
-                    <div>
+                    <div class="call-info-block">
                         <div class="call-name" id="callUser"></div>
                         <div class="call-status" id="status">Ringing...</div>
                         <div id="remoteMuteIndicator" class="mute-indicator">
@@ -244,6 +267,43 @@
                                 </svg>
                             </button>
                             <span class="action-label">Mute</span>
+                        </div>
+                        <div class="action-btn video-only">
+                            <button id="cameraBtn" class="action-circle camera" onclick="toggleCamera()"
+                                aria-label="Camera" aria-pressed="false">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round"
+                                    style="color:var(--color-text-muted)">
+                                    <polygon points="23 7 16 12 23 17 23 7" />
+                                    <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+                                </svg>
+                            </button>
+                            <span class="action-label">Camera</span>
+                        </div>
+                        <div class="action-btn video-only">
+                            <button id="flipCamBtn" class="action-circle flip" onclick="switchCamera()"
+                                aria-label="Flip camera">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round"
+                                    style="color:var(--color-text-muted)">
+                                    <path d="M23 4v6h-6" />
+                                    <path d="M1 20v-6h6" />
+                                    <path d="M3.51 9a9 9 0 0114.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0020.49 15" />
+                                </svg>
+                            </button>
+                            <span class="action-label">Flip</span>
+                        </div>
+                        <div class="action-btn">
+                            <button id="chatToggleBtn" class="action-circle chat" onclick="toggleChatPanel()"
+                                aria-label="Open chat">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                                    stroke-linecap="round" stroke-linejoin="round"
+                                    style="color:var(--color-text-muted)">
+                                    <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
+                                </svg>
+                                <span id="chatUnreadBadge" class="chat-unread-badge">0</span>
+                            </button>
+                            <span class="action-label">Chat</span>
                         </div>
                         <div class="action-btn">
                             <button class="action-circle end" onclick="endCall()" aria-label="End call">
@@ -267,6 +327,21 @@
                             </button>
                             <span class="action-label">Speaker</span>
                         </div>
+                    </div>
+
+                    <!-- Slide-up In-Call Chat Panel -->
+                    <div id="callChatPanel" class="call-chat-panel" aria-label="In-call chat">
+                        <div class="chat-header">
+                            <span>In-Call Chat</span>
+                            <button type="button" class="chat-close-btn" onclick="toggleChatPanel()" aria-label="Close chat">✕</button>
+                        </div>
+                        <div id="chatMessages" class="chat-messages">
+                            <div class="chat-empty">Send a message if you can't speak right now</div>
+                        </div>
+                        <form class="chat-input-row" onsubmit="event.preventDefault(); sendChatMessage();">
+                            <input type="text" id="chatInput" placeholder="Type a message..." maxlength="500" autocomplete="off">
+                            <button type="submit" class="chat-send-btn" aria-label="Send message">Send</button>
+                        </form>
                     </div>
                 </div>
             </div>

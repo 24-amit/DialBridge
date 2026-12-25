@@ -51,6 +51,7 @@ export async function loadCallHistory(userNumber) {
                 label: resolveHistoryLabel(peerId, savedPeerName),
                 dur: data.duration ?? 0,
                 type: isOutgoing ? "out" : "in",
+                callType: data.callType === "video" ? "video" : "audio",
                 ts: data.timestamp?.toDate() ?? null
             });
         });
@@ -73,14 +74,15 @@ export async function loadCallHistory(userNumber) {
                 : "Just now";
             const safeId = sanitizeUserId(item.id);
             const safeLabel = escapeHtml(item.label);
+            const modeTag = item.callType === "video" ? "📹 " : "";
 
             return `
-    <div class="history-item" onclick="dialFromHistory('${safeId}', '${safeLabel}')">
+    <div class="history-item" onclick="dialFromHistory('${safeId}', '${safeLabel}', '${item.callType}')">
         <div class="history-icon ${item.type}">
             ${item.type === "out" ? "↗" : "↙"}
         </div>
         <div class="history-info">
-            <div class="history-num">${safeLabel}</div>
+            <div class="history-num">${modeTag}${safeLabel}</div>
             <div class="history-dur">
                 ${item.dur}s • ${formatted}
             </div>
@@ -91,7 +93,7 @@ export async function loadCallHistory(userNumber) {
     });
 }
 
-export function dialFromHistory(id, label) {
+export function dialFromHistory(id, label, callType = "audio") {
     const safeId = sanitizeUserId(id);
     if (!safeId) return;
 
@@ -104,7 +106,7 @@ export function dialFromHistory(id, label) {
     }
 
     if (typeof window.makeDirectCall === "function") {
-        window.makeDirectCall(safeId, label || formatCaller(safeId));
+        window.makeDirectCall(safeId, label || formatCaller(safeId), callType === "video" ? "video" : "audio");
     }
 }
 

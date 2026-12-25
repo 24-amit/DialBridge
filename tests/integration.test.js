@@ -390,4 +390,48 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     caller.disconnect();
     callee2.disconnect();
   });
+
+  it("propagates video callType for random video calls and relays in-call chat messages", async () => {
+    const alice = connectClient();
+    const bob = connectClient();
+    await Promise.all([wait(alice, "connect"), wait(bob, "connect")]);
+
+    alice.emit("register", { phone: "+918000000001", sessionId: "v1", displayName: "Alice" });
+    bob.emit("register", { phone: "+918000000002", sessionId: "v2", displayName: "Bob" });
+    await waitMatching(alice, "online-users-count", (d) => d.count === 2);
+
+    const matchedP = wait(alice, "random-call-matched");
+    const ringP = wait(alice, "call-ringing");
+    const incP = wait(bob, "incoming-call");
+    alice.emit("random-call", { from: "+918000000001", fromName: "Alice", callType: "video" });
+
+    assert.equal((await matchedP).callType, "video");
+    assert.equal((await ringP).callType, "video");
+    const inc = await incP;
+    assert.equal(inc.callType, "video");
+    assert.equal(inc.isRandom, true);
+
+    const accP = wait(alice, "call-accepted");
+    bob.emit("call-accepted", { to: "+918000000001", from: "+918000000002", callType: "video" });
+    assert.equal((await accP).callType, "video");
+
+    // In-call chat message relay
+    const chatP = wait(bob, "chat-message");
+    alice.emit("chat-message", { to: "+918000000002", from: "+918000000001", fromName: "Alice", text: "Hi, can't talk right now!" });
+    const msg = await chatP;
+    assert.equal(msg.text, "Hi, can't talk right now!");
+    assert.equal(msg.fromName, "Alice");
+
+    // Empty chat message is ignored
+    let gotEmpty = false;
+    const emptyHandler = () => { gotEmpty = true; };
+    bob.on("chat-message", emptyHandler);
+    alice.emit("chat-message", { to: "+918000000002", from: "+918000000001", text: "   " });
+    await new Promise((r) => setTimeout(r, 100));
+    bob.off("chat-message", emptyHandler);
+    assert.equal(gotEmpty, false);
+
+    alice.disconnect();
+    bob.disconnect();
+  });
 });

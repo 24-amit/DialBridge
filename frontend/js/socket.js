@@ -15,6 +15,10 @@ import {
     setCallStartTime,
     caller,
     SESSION_ID,
+    callType,
+    isChatOpen,
+    unreadChatCount,
+    setCallType,
     setOnlineUsersCount,
     setAvailableUsersCount,
     isSpeakerOn
@@ -30,7 +34,13 @@ import {
 } from "./webrtc.js";
 
 import { stopTimer } from "./timer.js";
-import { resetUI, showCallScreen, updateOnlineUsersUI } from "./ui.js";
+import {
+    resetUI,
+    showCallScreen,
+    updateOnlineUsersUI,
+    appendChatMessage,
+    updateChatBadge
+} from "./ui.js";
 import { handleForcedLogout } from "./auth.js";
 import { formatCaller } from "./firebase.js";
 import { startRingback, startRingtone, stopRingtones } from "./ringtone.js";
@@ -90,14 +100,15 @@ export function setupSocketEvents() {
         showMissedCallNotification(formatted);
     });
 
-    socket.on("random-call-matched", ({ to, toName } = {}) => {
+    socket.on("random-call-matched", ({ to, toName, callType: mode } = {}) => {
         if (!to) return;
         clearResetTimeout();
+        if (mode) setCallType(mode);
         setCallStartTime(null);
         setCurrentCallUser(to);
         setCurrentCallUserName(toName || formatCaller(to));
         setCallState("CALLING");
-        showCallScreen("Connecting to random user...");
+        showCallScreen(mode === "video" ? "Connecting to random video user..." : "Connecting to random user...");
     });
 
     socket.on("no-users-available", () => {
@@ -124,12 +135,23 @@ export function setupSocketEvents() {
         clearResetTimeout();
         setCallState("RINGING");
 
+        const incomingType = data.callType === "video" ? "video" : "audio";
+        setCallType(incomingType);
+
         const displayLabel = data.fromName || formatCaller(data.from);
         setCaller(data.from);
         setCallerName(displayLabel);
         const label = document.querySelector("#incoming .incoming-label");
         if (label) {
-            label.innerText = data.isRandom ? "Incoming Random Call" : "Incoming Call";
+            if (data.isRandom) {
+                label.innerText = incomingType === "video" ? "Incoming Random Video Call" : "Incoming Random Call";
+            } else {
+                label.innerText = incomingType === "video" ? "Incoming Video Call" : "Incoming Call";
+            }
+        }
+        const incIcon = document.querySelector("#incoming .avatar-icon");
+        if (incIcon) {
+            incIcon.innerText = incomingType === "video" ? "📹" : "📞";
         }
         document.getElementById('incomingNum').innerText = displayLabel;
         document.getElementById('incoming').style.display = 'flex';
@@ -145,6 +167,9 @@ export function setupSocketEvents() {
         clearResetTimeout();
         if (data?.toName) {
             setCurrentCallUserName(data.toName);
+        }
+        if (data?.callType) {
+            setCallType(data.callType);
         }
         startRingback(isSpeakerOn);
         showCallScreen("Ringing...");
@@ -162,12 +187,14 @@ export function setupSocketEvents() {
         if (data?.fromName) {
             setCurrentCallUserName(data.fromName);
         }
+        const activeMode = data?.callType === "video" ? "video" : callType;
+        setCallType(activeMode);
 
         clearResetTimeout();
         stopRingtones();
         setCallState("IN_CALL");
         showCallScreen("Connecting...");
-        const started = await startWebRTC(true);
+        const started = await startWebRTC(true, activeMode);
         if (!started) {
             if (targetId) {
                 socket.emit("end-call", { to: targetId, from: myNumber });
@@ -176,6 +203,19 @@ export function setupSocketEvents() {
             cleanupCall();
             stopTimer();
             resetUI();
+        }
+    });
+
+    socket.on("chat-message", (data = {}) => {
+        if (!data?.text) return;
+        appendChatMessage({
+            sender: data.fromName || formatCaller(data.from),
+            text: data.text,
+            isSelf: false,
+            ts: data.ts || Date.now()
+        });
+        if (!isChatOpen) {
+            updateChatBadge(unreadChatCount + 1);
         }
     });
 
@@ -296,6 +336,7 @@ export async function handleNativeCallAction(data) {
 
     const displayLabel = (data?.fromName && String(data.fromName).trim()) || formatCaller(from);
     const isRandom = Boolean(data?.isRandom);
+    const actionType = data?.callType === "video" ? "video" : "audio";
 
     if (action === "decline") {
         stopRingtones();
@@ -309,6 +350,7 @@ export async function handleNativeCallAction(data) {
         setCallerName(null);
         setCurrentCallUser(null);
         setCurrentCallUserName(null);
+        setCallType("audio");
         setCallState("IDLE");
         return;
     }
@@ -319,11 +361,20 @@ export async function handleNativeCallAction(data) {
         }
         clearResetTimeout();
         setCallState("RINGING");
+        setCallType(actionType);
         setCaller(from);
         setCallerName(displayLabel);
         const label = document.querySelector("#incoming .incoming-label");
         if (label) {
-            label.innerText = isRandom ? "Incoming Random Call" : "Incoming Call";
+            if (isRandom) {
+                label.innerText = actionType === "video" ? "Incoming Random Video Call" : "Incoming Random Call";
+            } else {
+                label.innerText = actionType === "video" ? "Incoming Video Call" : "Incoming Call";
+            }
+        }
+        const incIcon = document.querySelector("#incoming .avatar-icon");
+        if (incIcon) {
+            incIcon.innerText = actionType === "video" ? "📹" : "📞";
         }
         const incomingNum = document.getElementById("incomingNum");
         if (incomingNum) incomingNum.innerText = displayLabel;
@@ -338,6 +389,7 @@ export async function handleNativeCallAction(data) {
         stopRingtones();
         closeIncomingCallNotification();
 
+        setCallType(actionType);
         setCaller(from);
         setCallerName(displayLabel);
         setCurrentCallUser(from);

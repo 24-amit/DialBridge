@@ -12,6 +12,8 @@ import {
     setIceQueue,
     setIsMuted,
     setIsSpeakerOn,
+    setIsCameraOff,
+    setFacingMode,
 
     peer,
     localStream,
@@ -19,6 +21,9 @@ import {
     caller,
     callStartTime,
     isSpeakerOn,
+    callType,
+    isCameraOff,
+    facingMode,
     CALL_STATE,
     iceQueue,
     isRemoteSet,
@@ -69,15 +74,18 @@ function markConnected(pc) {
     }
 }
 
-export async function startWebRTC(isCaller) {
+export async function startWebRTC(isCaller, mode = callType) {
     if (startWebRTCPromise) {
         return startWebRTCPromise;
     }
+
+    const isVideoCall = mode === "video";
 
     const promise = (async () => {
         if (peer) cleanupCall();
         setIsRemoteSet(false);
         setIceQueue([]);
+        setIsCameraOff(false);
 
         // Preserve user's chosen speaker preference (defaults to OFF before calling/answering)
         const activeSpeaker = Boolean(isSpeakerOn);
@@ -100,9 +108,26 @@ export async function startWebRTC(isCaller) {
 
             let stream;
             try {
-                stream = await navigator.mediaDevices.getUserMedia({
-                    audio: true
-                });
+                if (isVideoCall) {
+                    try {
+                        stream = await navigator.mediaDevices.getUserMedia({
+                            audio: true,
+                            video: {
+                                facingMode: facingMode || "user",
+                                width: { ideal: 640 },
+                                height: { ideal: 480 }
+                            }
+                        });
+                    } catch (videoErr) {
+                        console.warn("Camera unavailable, falling back to audio:", videoErr);
+                        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        setIsCameraOff(true);
+                    }
+                } else {
+                    stream = await navigator.mediaDevices.getUserMedia({
+                        audio: true
+                    });
+                }
             } catch (err) {
                 alert("Microphone permission denied");
                 cleanupCall();
@@ -116,6 +141,14 @@ export async function startWebRTC(isCaller) {
 
             setLocalStream(stream);
 
+            // Show local video preview in PiP box during video calls
+            const localVideo = document.getElementById("localVideo");
+            if (localVideo && isVideoCall) {
+                localVideo.srcObject = stream;
+                localVideo.classList.toggle("mirror", facingMode !== "environment");
+                localVideo.play().catch(() => {});
+            }
+
             // Re-assert earpiece route AFTER getUserMedia because Chromium may switch to speaker
             enforceAndroidAudioRoute();
 
@@ -126,16 +159,28 @@ export async function startWebRTC(isCaller) {
             pc.ontrack = async (event) => {
                 if (peer !== pc) return;
 
+                const remoteStream = event.streams[0];
+
+                // Route ALL audio through #remoteAudio so setSinkId() & DialBridgeAudio stay identical
                 const audio = document.getElementById("remoteAudio");
-                if (!audio) return;
+                if (audio) {
+                    audio.srcObject = remoteStream;
+                    audio.volume = 1;
+                    audio.play().catch((err) => console.log(err));
+                }
 
-                audio.srcObject = event.streams[0];
-                audio.volume = 1;
-
-                try {
-                    await audio.play();
-                } catch (err) {
-                    console.log(err);
+                // Display remote video track muted inside #remoteVideo (no double audio)
+                if (event.track.kind === "video" || remoteStream.getVideoTracks().length > 0) {
+                    const remoteVideo = document.getElementById("remoteVideo");
+                    if (remoteVideo) {
+                        remoteVideo.srcObject = remoteStream;
+                        remoteVideo.muted = true;
+                        remoteVideo.play().catch(() => {});
+                    }
+                    const callScreenEl = document.getElementById("callScreen");
+                    if (callScreenEl) {
+                        callScreenEl.classList.add("video-mode");
+                    }
                 }
 
                 // Re-assert earpiece route AFTER remote audio starts playing
@@ -216,13 +261,51 @@ export async function startWebRTC(isCaller) {
     }
 }
 
+export async function switchCameraTrack() {
+    if (!localStream || !peer) return facingMode;
+    const nextFacing = facingMode === "user" ? "environment" : "user";
+    try {
+        const tempStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: nextFacing, width: { ideal: 640 }, height: { ideal: 480 } },
+            audio: false
+        });
+        const newVideoTrack = tempStream.getVideoTracks()[0];
+        if (!newVideoTrack) return facingMode;
+
+        const sender = peer.getSenders().find((s) => s.track && s.track.kind === "video");
+        if (sender) {
+            await sender.replaceTrack(newVideoTrack);
+        }
+
+        const oldTracks = localStream.getVideoTracks();
+        oldTracks.forEach((t) => {
+            localStream.removeTrack(t);
+            t.stop();
+        });
+        localStream.addTrack(newVideoTrack);
+        newVideoTrack.enabled = !isCameraOff;
+        setFacingMode(nextFacing);
+
+        const localVideo = document.getElementById("localVideo");
+        if (localVideo) {
+            localVideo.srcObject = localStream;
+            localVideo.classList.toggle("mirror", nextFacing !== "environment");
+            localVideo.play().catch(() => {});
+        }
+        return nextFacing;
+    } catch (err) {
+        console.warn("Switch camera failed:", err);
+        return facingMode;
+    }
+}
+
 export async function handleOffer(offer) {
     // Wait for any in-flight startWebRTC() so local audio tracks are added BEFORE answering
     if (startWebRTCPromise) {
         await startWebRTCPromise;
     }
     if (!peer) {
-        const started = await startWebRTC(false);
+        const started = await startWebRTC(false, callType);
         if (!started || !peer) return;
     }
 
@@ -264,6 +347,7 @@ export function cleanupCall() {
         oldPeer.onicecandidate = null;
         oldPeer.ontrack = null;
         oldPeer.onconnectionstatechange = null;
+        oldPeer.oniceconnectionstatechange = null;
         oldPeer.close();
     }
 
@@ -275,12 +359,24 @@ export function cleanupCall() {
     setIsRemoteSet(false);
     setIceQueue([]);
     setCallStartTime(null);
+    setIsCameraOff(false);
 
     const audio = document.getElementById("remoteAudio");
-
     if (audio) {
         audio.pause();
         audio.srcObject = null;
+    }
+
+    const localVideo = document.getElementById("localVideo");
+    if (localVideo) {
+        localVideo.pause();
+        localVideo.srcObject = null;
+    }
+
+    const remoteVideo = document.getElementById("remoteVideo");
+    if (remoteVideo) {
+        remoteVideo.pause();
+        remoteVideo.srcObject = null;
     }
 
     setCurrentCallUser(null);
@@ -298,6 +394,12 @@ export function cleanupCall() {
     }
     if (muteSvg) {
         muteSvg.style.color = "var(--color-text-muted)";
+    }
+
+    const camBtn = document.getElementById("cameraBtn");
+    if (camBtn) {
+        camBtn.style.background = "";
+        camBtn.setAttribute("aria-pressed", "false");
     }
 
     if (remoteIndicator) {

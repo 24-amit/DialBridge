@@ -25,6 +25,11 @@ export let isRemoteSet = false;
 
 export let isMuted = false;
 export let isSpeakerOn = false;
+export let callType = "audio"; // "audio" | "video"
+export let isCameraOff = false;
+export let facingMode = "user"; // "user" | "environment"
+export let isChatOpen = false;
+export let unreadChatCount = 0;
 
 export let CALL_STATE = "IDLE";
 
@@ -90,6 +95,26 @@ export function setIsMuted(v) {
 
 export function setIsSpeakerOn(v) {
     isSpeakerOn = v;
+}
+
+export function setCallType(v) {
+    callType = v === "video" ? "video" : "audio";
+}
+
+export function setIsCameraOff(v) {
+    isCameraOff = Boolean(v);
+}
+
+export function setFacingMode(v) {
+    facingMode = v === "environment" ? "environment" : "user";
+}
+
+export function setIsChatOpen(v) {
+    isChatOpen = Boolean(v);
+}
+
+export function setUnreadChatCount(v) {
+    unreadChatCount = Math.max(0, Number(v) || 0);
 }
 
 export function setOnlineUsersCount(v) {

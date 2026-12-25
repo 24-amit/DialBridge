@@ -7,7 +7,12 @@ import {
     callerName,
     number,
     setNumber,
-    setIsSpeakerOn
+    setIsSpeakerOn,
+    setCallType,
+    setIsCameraOff,
+    setIsChatOpen,
+    setUnreadChatCount,
+    callType
 } from "./state.js";
 
 import { updateDisplay } from "./dialpad.js";
@@ -86,7 +91,61 @@ export function showCallScreen(status) {
         document.getElementById("callUser").innerText = "";
     }
 
+    const screen = document.getElementById("callScreen");
+    if (screen) {
+        screen.classList.toggle("video-mode", callType === "video");
+    }
+
     document.getElementById("remoteMuteIndicator").style.display = "none";
+}
+
+export function clearChatMessages() {
+    const list = document.getElementById("chatMessages");
+    if (list) list.innerHTML = "";
+    const input = document.getElementById("chatInput");
+    if (input) input.value = "";
+    const panel = document.getElementById("callChatPanel");
+    if (panel) panel.classList.remove("open");
+    setIsChatOpen(false);
+    updateChatBadge(0);
+}
+
+export function updateChatBadge(count) {
+    const safe = Math.max(0, Number(count) || 0);
+    setUnreadChatCount(safe);
+    const badge = document.getElementById("chatUnreadBadge");
+    if (!badge) return;
+    if (safe > 0) {
+        badge.innerText = safe > 9 ? "9+" : String(safe);
+        badge.style.display = "inline-flex";
+    } else {
+        badge.style.display = "none";
+    }
+}
+
+export function appendChatMessage({ sender, text, isSelf = false, ts = Date.now() }) {
+    const list = document.getElementById("chatMessages");
+    if (!list || !text) return;
+
+    const empty = list.querySelector(".chat-empty");
+    if (empty) empty.remove();
+
+    const row = document.createElement("div");
+    row.className = `chat-msg ${isSelf ? "self" : "peer"}`;
+
+    const meta = document.createElement("div");
+    meta.className = "chat-meta";
+    const timeStr = new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    meta.innerText = `${isSelf ? "You" : (sender || "Peer")} • ${timeStr}`;
+
+    const bubble = document.createElement("div");
+    bubble.className = "chat-bubble";
+    bubble.innerText = text;
+
+    row.appendChild(meta);
+    row.appendChild(bubble);
+    list.appendChild(row);
+    list.scrollTop = list.scrollHeight;
 }
 
 export function updateOnlineUsersUI(count, available = count, signedInCount = count, wakingCount = 0) {
@@ -144,7 +203,20 @@ export function resetUI() {
     }
 
     setIsSpeakerOn(false);
+    setCallType("audio");
+    setIsCameraOff(false);
     window.Capacitor?.Plugins?.DialBridgeAudio?.resetAudio?.().catch(() => {});
+
+    const screen = document.getElementById("callScreen");
+    if (screen) {
+        screen.classList.remove("video-mode");
+    }
+    const camBtn = document.getElementById("cameraBtn");
+    if (camBtn) {
+        camBtn.style.background = "";
+        camBtn.setAttribute("aria-pressed", "false");
+    }
+    clearChatMessages();
 
     const speakerBtn =
         document.getElementById("speakerBtn");

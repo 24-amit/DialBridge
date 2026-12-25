@@ -9,6 +9,9 @@ import {
     localStream,
     isMuted,
     isSpeakerOn,
+    callType,
+    isCameraOff,
+    isChatOpen,
     CALL_STATE,
     number,
     onlineUsersCount,
@@ -17,12 +20,16 @@ import {
     setCallState,
     setCallStartTime,
     setIsMuted,
-    setIsSpeakerOn
+    setIsSpeakerOn,
+    setCallType,
+    setIsCameraOff,
+    setIsChatOpen
 } from "./state.js";
 
 import {
     cleanupCall,
-    startWebRTC
+    startWebRTC,
+    switchCameraTrack
 } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
 import { unlockAudio, startRingback, stopRingtones, setRingbackSinkId } from "./ringtone.js";
@@ -30,7 +37,10 @@ import { closeIncomingCallNotification } from "./notifications.js";
 
 import {
     showCallScreen,
-    resetUI
+    resetUI,
+    appendChatMessage,
+    updateChatBadge,
+    clearChatMessages
 } from "./ui.js";
 
 import {
@@ -85,7 +95,7 @@ function prepareOutgoingAudio() {
     startRingback(false);
 }
 
-window.makeDirectCall = (targetId, targetName = null) => {
+window.makeDirectCall = (targetId, targetName = null, mode = "audio") => {
     if (CALL_STATE !== "IDLE") return;
     if (!targetId) return;
 
@@ -99,6 +109,9 @@ window.makeDirectCall = (targetId, targetName = null) => {
         return;
     }
 
+    const safeMode = mode === "video" ? "video" : "audio";
+    clearChatMessages();
+    setCallType(safeMode);
     setCallStartTime(null);
     setCurrentCallUser(targetId);
     setCurrentCallUserName(targetName || formatCaller(targetId));
@@ -107,14 +120,15 @@ window.makeDirectCall = (targetId, targetName = null) => {
     socket.emit("call-user", {
         to: targetId,
         from: myNumber,
-        fromName: getMyDisplayName()
+        fromName: getMyDisplayName(),
+        callType: safeMode
     });
 
     prepareOutgoingAudio();
-    showCallScreen("Calling...");
+    showCallScreen(safeMode === "video" ? "Video calling..." : "Calling...");
 };
 
-window.makeCall = async () => {
+async function startDialedCall(mode = "audio") {
     if (CALL_STATE !== "IDLE") return;
 
     if (!/^\d{10}$/.test(number)) {
@@ -134,15 +148,18 @@ window.makeCall = async () => {
         return;
     }
 
+    const safeMode = mode === "video" ? "video" : "audio";
+
     try {
         const statusSnap = await get(ref(rtdb, "status/" + target));
-        const status = statusSnap.val();
 
         if (!statusSnap.exists()) {
             alert("User not registered");
             return;
         }
 
+        clearChatMessages();
+        setCallType(safeMode);
         setCallStartTime(null);
         setCurrentCallUser(target);
         setCurrentCallUserName(formatCaller(target));
@@ -151,22 +168,27 @@ window.makeCall = async () => {
         socket.emit("call-user", {
             to: target,
             from: myNumber,
-            fromName: getMyDisplayName()
+            fromName: getMyDisplayName(),
+            callType: safeMode
         });
 
         prepareOutgoingAudio();
-        showCallScreen("Calling...");
+        showCallScreen(safeMode === "video" ? "Video calling..." : "Calling...");
 
     } catch (err) {
         console.error(err);
         setCurrentCallUser(null);
         setCurrentCallUserName(null);
+        setCallType("audio");
         setCallState("IDLE");
         alert("Error checking user");
     }
-};
+}
 
-window.makeRandomCall = () => {
+window.makeCall = () => startDialedCall("audio");
+window.makeVideoCall = () => startDialedCall("video");
+
+function startRandom(mode = "audio") {
     if (CALL_STATE !== "IDLE") return;
 
     if (!socket || !socket.connected) {
@@ -179,22 +201,33 @@ window.makeRandomCall = () => {
         return;
     }
 
+    const safeMode = mode === "video" ? "video" : "audio";
+    clearChatMessages();
+    setCallType(safeMode);
     setCallStartTime(null);
+    setCurrentCallUser(null);
+    setCurrentCallUserName(null);
     setCallState("CALLING");
     prepareOutgoingAudio();
-    showCallScreen("Finding random user...");
+    showCallScreen(safeMode === "video" ? "Finding random video match..." : "Finding random user...");
 
     socket.emit("random-call", {
         from: myNumber,
-        fromName: getMyDisplayName()
+        fromName: getMyDisplayName(),
+        callType: safeMode
     });
-};
+}
+
+window.makeRandomCall = () => startRandom("audio");
+window.makeRandomVideoCall = () => startRandom("video");
 
 window.acceptCall = async () => {
     if (!caller) return;
 
     const incomingCaller = caller;
     const incomingName = callerName || formatCaller(incomingCaller);
+    const activeMode = callType === "video" ? "video" : "audio";
+    clearChatMessages();
     setCallState("IN_CALL");
     setCallStartTime(null);
     setCurrentCallUser(incomingCaller);
@@ -208,7 +241,7 @@ window.acceptCall = async () => {
     document.getElementById('incoming').style.display = 'none';
     showCallScreen("Connecting...");
 
-    const started = await startWebRTC(false);
+    const started = await startWebRTC(false, activeMode);
 
     if (!started) {
         if (socket) {
@@ -226,13 +259,14 @@ window.acceptCall = async () => {
     if (socket) {
         socket.emit("call-accepted", {
             to: incomingCaller,
-            from: myNumber
+            from: myNumber,
+            callType: activeMode
         });
     }
 
     const audio = document.getElementById("remoteAudio");
 
-    if (audio) {
+    if (audio && audio.srcObject) {
         try {
             await audio.play();
         } catch (e) {
@@ -285,7 +319,7 @@ window.endCall = async () => {
 
     if (targetUser) {
         try {
-            await saveCallLog(myNumber, targetUser, duration, myDisplay, targetName);
+            await saveCallLog(myNumber, targetUser, duration, myDisplay, targetName, callType);
         } catch (err) {
             console.error("Failed to save call log:", err);
         }
@@ -431,7 +465,77 @@ window.toggleSpeaker = async () => {
     }
 };
 
-export async function saveCallLog(callerId, receiverId, duration, callerDisplayName = null, receiverDisplayName = null) {
+window.toggleCamera = () => {
+    if (!localStream) return;
+    const videoTrack = localStream.getVideoTracks()[0];
+    if (!videoTrack) {
+        alert("No camera available on this device");
+        return;
+    }
+    const nextOff = !isCameraOff;
+    setIsCameraOff(nextOff);
+    videoTrack.enabled = !nextOff;
+
+    const btn = document.getElementById("cameraBtn");
+    const svg = btn?.querySelector("svg");
+    if (btn) {
+        btn.style.background = nextOff ? "#ef4444" : "";
+        btn.setAttribute("aria-pressed", nextOff ? "true" : "false");
+    }
+    if (svg) {
+        svg.style.color = nextOff ? "white" : "var(--color-text-muted)";
+    }
+    const localVideo = document.getElementById("localVideo");
+    if (localVideo) {
+        localVideo.style.opacity = nextOff ? "0.25" : "1";
+    }
+};
+
+window.switchCamera = async () => {
+    await switchCameraTrack();
+};
+
+window.toggleChatPanel = () => {
+    const panel = document.getElementById("callChatPanel");
+    if (!panel) return;
+    const nextOpen = !isChatOpen;
+    setIsChatOpen(nextOpen);
+    panel.classList.toggle("open", nextOpen);
+    if (nextOpen) {
+        updateChatBadge(0);
+        const list = document.getElementById("chatMessages");
+        if (list) list.scrollTop = list.scrollHeight;
+        setTimeout(() => document.getElementById("chatInput")?.focus(), 100);
+    }
+};
+
+window.sendChatMessage = () => {
+    const input = document.getElementById("chatInput");
+    const targetUser = currentCallUser || caller;
+    const text = input?.value?.trim() || "";
+    if (!text || !targetUser || !socket?.connected) return;
+
+    const ts = Date.now();
+    const myDisplay = getMyDisplayName();
+
+    socket.emit("chat-message", {
+        to: targetUser,
+        from: myNumber,
+        fromName: myDisplay,
+        text,
+        ts
+    });
+
+    appendChatMessage({
+        sender: myDisplay,
+        text,
+        isSelf: true,
+        ts
+    });
+    input.value = "";
+};
+
+export async function saveCallLog(callerId, receiverId, duration, callerDisplayName = null, receiverDisplayName = null, mode = "audio") {
     await addDoc(collection(db, "call_logs"), {
         caller: callerId,
         receiver: receiverId,
@@ -439,6 +543,7 @@ export async function saveCallLog(callerId, receiverId, duration, callerDisplayN
         receiverName: receiverDisplayName || formatCaller(receiverId),
         participants: [callerId, receiverId],
         duration,
+        callType: mode === "video" ? "video" : "audio",
         timestamp: serverTimestamp()
     });
 }

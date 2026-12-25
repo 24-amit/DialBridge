@@ -131,7 +131,7 @@ async function getStoredFcmToken(phone) {
   }
 }
 
-async function sendIncomingCallPush({ token, to, from, fromName, isRandom = false }) {
+async function sendIncomingCallPush({ token, to, from, fromName, isRandom = false, callType = "audio" }) {
   initPushIfConfigured();
   telemetry.lastPushAt = new Date().toISOString();
   telemetry.totalPushesAttempted += 1;
@@ -151,6 +151,7 @@ async function sendIncomingCallPush({ token, to, from, fromName, isRandom = fals
   }
 
   telemetry.lastPushTargetHasToken = true;
+  const safeCallType = callType === "video" ? "video" : "audio";
 
   try {
     await messaging.send({
@@ -165,6 +166,7 @@ async function sendIncomingCallPush({ token, to, from, fromName, isRandom = fals
         callerName: String(fromName || ""),
         calleeId: String(to || ""),
         isRandom: isRandom ? "true" : "false",
+        callType: safeCallType,
         ts: String(Date.now()),
       },
     });
