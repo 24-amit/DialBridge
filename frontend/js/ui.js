@@ -82,30 +82,34 @@ export function showCallScreen(status) {
     if (user) {
         generateAvatar(user);
         document.getElementById("callUser").innerText = displayLabel;
+    } else {
+        document.getElementById("callUser").innerText = "";
     }
 
     document.getElementById("remoteMuteIndicator").style.display = "none";
 }
 
-export function updateOnlineUsersUI(count, available = count, signedInCount = count) {
+export function updateOnlineUsersUI(count, available = count, signedInCount = count, wakingCount = 0) {
     const textEl = document.getElementById("onlineCountText");
     const badgeEl = document.getElementById("onlineUsersBadge");
     const randomBtn = document.getElementById("randomCallBtn");
 
     const safeCount = Math.max(0, Number(count) || 0);
     const safeAvailable = Math.max(0, Number(available) || 0);
-    const safeSignedIn = Math.max(safeCount, Number(signedInCount) || 0);
-    const backgroundCount = Math.max(0, safeSignedIn - safeCount);
+    const safeWaking = Math.max(0, Number(wakingCount) || 0);
+    const safeSignedIn = Math.max(safeCount + safeWaking, Number(signedInCount) || 0);
+    const effectiveActive = safeCount + safeWaking;
+    const backgroundCount = Math.max(0, safeSignedIn - effectiveActive);
 
     if (textEl) {
         textEl.innerText = backgroundCount > 0
-            ? `${safeSignedIn} online (${safeCount} active)`
+            ? `${safeSignedIn} online (${effectiveActive} active)`
             : `${safeSignedIn} online`;
     }
     if (badgeEl) {
         badgeEl.classList.toggle("is-online", safeSignedIn > 0);
         badgeEl.title = backgroundCount > 0
-            ? `${safeSignedIn} signed in (${safeCount} active right now, ${backgroundCount} in background)`
+            ? `${safeSignedIn} signed in (${effectiveActive} active right now, ${backgroundCount} in background)`
             : `${safeSignedIn} user${safeSignedIn === 1 ? "" : "s"} online (${safeAvailable} available)`;
     }
     if (randomBtn) {

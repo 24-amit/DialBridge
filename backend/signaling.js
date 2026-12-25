@@ -116,12 +116,19 @@ function attachSignaling(io) {
     const entries = pruneAndGetOnlineEntries();
     const count = entries.length;
     const available = entries.filter(({ socket }) => !socket.data.busy).length;
+    const livePhones = new Set(entries.map(({ phone }) => phone));
+    let wakingCount = 0;
+    for (const phone of pendingIncomingCalls.keys()) {
+      if (!livePhones.has(phone)) {
+        wakingCount += 1;
+      }
+    }
     const signedInSet = new Set(signedInUsers);
-    for (const { phone } of entries) {
+    for (const phone of livePhones) {
       signedInSet.add(phone);
     }
     const signedInCount = signedInSet.size;
-    return { count, available, signedInCount };
+    return { count, available, signedInCount, wakingCount };
   }
 
   function broadcastOnlineCount() {

@@ -69,9 +69,12 @@ export function setupSocketEvents() {
         const signedInCount = typeof data === "object" && data?.signedInCount !== undefined
             ? Number(data.signedInCount)
             : count;
+        const wakingCount = typeof data === "object" && data?.wakingCount !== undefined
+            ? Number(data.wakingCount)
+            : 0;
         setOnlineUsersCount(count);
         setAvailableUsersCount(available);
-        updateOnlineUsersUI(count, available, signedInCount);
+        updateOnlineUsersUI(count, available, signedInCount, wakingCount);
     });
 
     socket.on("force-logout", (data) => {
