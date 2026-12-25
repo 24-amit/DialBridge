@@ -12,7 +12,8 @@ import {
     setIsCameraOff,
     setIsChatOpen,
     setUnreadChatCount,
-    callType
+    callType,
+    CALL_STATE
 } from "./state.js";
 
 import { updateDisplay } from "./dialpad.js";
@@ -94,6 +95,7 @@ export function showCallScreen(status) {
     const screen = document.getElementById("callScreen");
     if (screen) {
         screen.classList.toggle("video-mode", callType === "video");
+        screen.classList.toggle("call-accepted", CALL_STATE === "IN_CALL");
     }
 
     document.getElementById("remoteMuteIndicator").style.display = "none";
@@ -209,7 +211,11 @@ export function resetUI() {
 
     const screen = document.getElementById("callScreen");
     if (screen) {
-        screen.classList.remove("video-mode");
+        screen.classList.remove("video-mode", "call-accepted", "has-remote-video");
+    }
+    const localVideo = document.getElementById("localVideo");
+    if (localVideo) {
+        localVideo.style.opacity = "1";
     }
     const camBtn = document.getElementById("cameraBtn");
     if (camBtn) {

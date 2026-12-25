@@ -256,7 +256,7 @@
                             Microphone muted</div>
                     </div>
                     <div class="call-actions">
-                        <div class="action-btn">
+                        <div class="action-btn connected-only">
                             <button id="muteBtn" class="action-circle mute" onclick="toggleMute()" aria-label="Mute">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                                     stroke-linecap="round" stroke-linejoin="round"
@@ -268,7 +268,7 @@
                             </button>
                             <span class="action-label">Mute</span>
                         </div>
-                        <div class="action-btn video-only">
+                        <div class="action-btn video-only connected-only">
                             <button id="cameraBtn" class="action-circle camera" onclick="toggleCamera()"
                                 aria-label="Camera" aria-pressed="false">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -280,7 +280,7 @@
                             </button>
                             <span class="action-label">Camera</span>
                         </div>
-                        <div class="action-btn video-only">
+                        <div class="action-btn video-only connected-only">
                             <button id="flipCamBtn" class="action-circle flip" onclick="switchCamera()"
                                 aria-label="Flip camera">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -293,7 +293,7 @@
                             </button>
                             <span class="action-label">Flip</span>
                         </div>
-                        <div class="action-btn">
+                        <div class="action-btn connected-only">
                             <button id="chatToggleBtn" class="action-circle chat" onclick="toggleChatPanel()"
                                 aria-label="Open chat">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -327,7 +327,7 @@
                             </button>
                             <span class="action-label">Speaker</span>
                         </div>
-                        <div class="action-btn">
+                        <div class="action-btn connected-only">
                             <button id="reportBtn" class="action-circle report" onclick="openReportModal()"
                                 aria-label="Report user" title="Report user">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

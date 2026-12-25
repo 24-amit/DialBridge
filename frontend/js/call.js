@@ -29,6 +29,7 @@ import {
 import {
     cleanupCall,
     startWebRTC,
+    startLocalVideoPreview,
     switchCameraTrack
 } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
@@ -126,6 +127,9 @@ window.makeDirectCall = (targetId, targetName = null, mode = "audio") => {
 
     prepareOutgoingAudio();
     showCallScreen(safeMode === "video" ? "Video calling..." : "Calling...");
+    if (safeMode === "video") {
+        startLocalVideoPreview();
+    }
 };
 
 async function startDialedCall(mode = "audio") {
@@ -174,6 +178,9 @@ async function startDialedCall(mode = "audio") {
 
         prepareOutgoingAudio();
         showCallScreen(safeMode === "video" ? "Video calling..." : "Calling...");
+        if (safeMode === "video") {
+            startLocalVideoPreview();
+        }
 
     } catch (err) {
         console.error(err);
@@ -210,6 +217,9 @@ function startRandom(mode = "audio") {
     setCallState("CALLING");
     prepareOutgoingAudio();
     showCallScreen(safeMode === "video" ? "Finding random video match..." : "Finding random user...");
+    if (safeMode === "video") {
+        startLocalVideoPreview();
+    }
 
     socket.emit("random-call", {
         from: myNumber,
@@ -333,7 +343,7 @@ window.endCall = async () => {
 };
 
 window.toggleMute = () => {
-    if (!localStream) return;
+    if (CALL_STATE !== "IN_CALL" || !localStream) return;
 
     const audioTrack = localStream.getAudioTracks()[0];
 
@@ -466,7 +476,7 @@ window.toggleSpeaker = async () => {
 };
 
 window.toggleCamera = () => {
-    if (!localStream) return;
+    if (CALL_STATE !== "IN_CALL" || !localStream) return;
     const videoTrack = localStream.getVideoTracks()[0];
     if (!videoTrack) {
         alert("No camera available on this device");
@@ -492,10 +502,12 @@ window.toggleCamera = () => {
 };
 
 window.switchCamera = async () => {
+    if (CALL_STATE !== "IN_CALL") return;
     await switchCameraTrack();
 };
 
 window.toggleChatPanel = () => {
+    if (CALL_STATE !== "IN_CALL") return;
     const panel = document.getElementById("callChatPanel");
     if (!panel) return;
     const nextOpen = !isChatOpen;
@@ -510,6 +522,7 @@ window.toggleChatPanel = () => {
 };
 
 window.sendChatMessage = () => {
+    if (CALL_STATE !== "IN_CALL") return;
     const input = document.getElementById("chatInput");
     const targetUser = currentCallUser || caller;
     const text = input?.value?.trim() || "";
@@ -556,6 +569,7 @@ window.handleReportReasonChange = () => {
 };
 
 window.openReportModal = () => {
+    if (CALL_STATE !== "IN_CALL") return;
     const targetUser = currentCallUser || caller;
     if (!targetUser) return;
     const select = document.getElementById("reportReasonSelect");

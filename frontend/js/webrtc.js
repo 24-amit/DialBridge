@@ -74,6 +74,57 @@ function markConnected(pc) {
     }
 }
 
+export async function startLocalVideoPreview() {
+    if (localStream && localStream.getVideoTracks().some((t) => t.readyState === "live")) {
+        const localVideo = document.getElementById("localVideo");
+        if (localVideo) {
+            if (localVideo.srcObject !== localStream) {
+                localVideo.srcObject = localStream;
+            }
+            localVideo.style.opacity = "1";
+            localVideo.classList.toggle("mirror", facingMode !== "environment");
+            localVideo.play().catch(() => {});
+        }
+        return true;
+    }
+
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: facingMode || "user",
+                width: { ideal: 640 },
+                height: { ideal: 480 }
+            },
+            audio: false
+        });
+
+        if (CALL_STATE === "IDLE" || callType !== "video") {
+            stream.getTracks().forEach((t) => t.stop());
+            return false;
+        }
+
+        if (peer && localStream) {
+            stream.getTracks().forEach((t) => t.stop());
+            return true;
+        }
+
+        setLocalStream(stream);
+        setIsCameraOff(false);
+
+        const localVideo = document.getElementById("localVideo");
+        if (localVideo) {
+            localVideo.srcObject = stream;
+            localVideo.style.opacity = "1";
+            localVideo.classList.toggle("mirror", facingMode !== "environment");
+            localVideo.play().catch(() => {});
+        }
+        return true;
+    } catch (err) {
+        console.warn("Local video preview unavailable:", err);
+        return false;
+    }
+}
+
 export async function startWebRTC(isCaller, mode = callType) {
     if (startWebRTCPromise) {
         return startWebRTCPromise;
@@ -109,21 +160,42 @@ export async function startWebRTC(isCaller, mode = callType) {
             let stream;
             try {
                 if (isVideoCall) {
-                    try {
-                        stream = await navigator.mediaDevices.getUserMedia({
-                            audio: true,
-                            video: {
-                                facingMode: facingMode || "user",
-                                width: { ideal: 640 },
-                                height: { ideal: 480 }
-                            }
-                        });
-                    } catch (videoErr) {
-                        console.warn("Camera unavailable, falling back to audio:", videoErr);
-                        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-                        setIsCameraOff(true);
+                    const livePreviewVideos = localStream
+                        ? localStream.getVideoTracks().filter((t) => t.readyState === "live")
+                        : [];
+
+                    if (livePreviewVideos.length > 0) {
+                        // Reuse caller's active preview video track so Android camera never conflicts or flickers
+                        const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                        stream = new MediaStream([
+                            ...audioStream.getAudioTracks(),
+                            ...livePreviewVideos
+                        ]);
+                    } else {
+                        if (localStream) {
+                            localStream.getTracks().forEach((t) => t.stop());
+                            setLocalStream(null);
+                        }
+                        try {
+                            stream = await navigator.mediaDevices.getUserMedia({
+                                audio: true,
+                                video: {
+                                    facingMode: facingMode || "user",
+                                    width: { ideal: 640 },
+                                    height: { ideal: 480 }
+                                }
+                            });
+                        } catch (videoErr) {
+                            console.warn("Camera unavailable, falling back to audio:", videoErr);
+                            stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                            setIsCameraOff(true);
+                        }
                     }
                 } else {
+                    if (localStream) {
+                        localStream.getTracks().forEach((t) => t.stop());
+                        setLocalStream(null);
+                    }
                     stream = await navigator.mediaDevices.getUserMedia({
                         audio: true
                     });
@@ -141,10 +213,13 @@ export async function startWebRTC(isCaller, mode = callType) {
 
             setLocalStream(stream);
 
-            // Show local video preview in PiP box during video calls
+            // Show local video preview during video calls
             const localVideo = document.getElementById("localVideo");
             if (localVideo && isVideoCall) {
-                localVideo.srcObject = stream;
+                if (localVideo.srcObject !== stream) {
+                    localVideo.srcObject = stream;
+                }
+                localVideo.style.opacity = "1";
                 localVideo.classList.toggle("mirror", facingMode !== "environment");
                 localVideo.play().catch(() => {});
             }
@@ -169,17 +244,29 @@ export async function startWebRTC(isCaller, mode = callType) {
                     audio.play().catch((err) => console.log(err));
                 }
 
-                // Display remote video track muted inside #remoteVideo (no double audio)
-                if (event.track.kind === "video" || remoteStream.getVideoTracks().length > 0) {
+                // Display remote video track muted inside #remoteVideo ONLY after call is accepted
+                if (
+                    CALL_STATE === "IN_CALL" &&
+                    (event.track.kind === "video" || remoteStream.getVideoTracks().length > 0)
+                ) {
                     const remoteVideo = document.getElementById("remoteVideo");
-                    if (remoteVideo) {
-                        remoteVideo.srcObject = remoteStream;
-                        remoteVideo.muted = true;
-                        remoteVideo.play().catch(() => {});
-                    }
                     const callScreenEl = document.getElementById("callScreen");
                     if (callScreenEl) {
                         callScreenEl.classList.add("video-mode");
+                    }
+                    if (remoteVideo) {
+                        if (remoteVideo.srcObject !== remoteStream) {
+                            remoteVideo.srcObject = remoteStream;
+                        }
+                        remoteVideo.muted = true;
+                        const markHasVideo = () => {
+                            if (CALL_STATE === "IN_CALL" && callScreenEl) {
+                                callScreenEl.classList.add("has-remote-video");
+                            }
+                        };
+                        remoteVideo.onloadedmetadata = markHasVideo;
+                        remoteVideo.onplaying = markHasVideo;
+                        remoteVideo.play().then(markHasVideo).catch(() => {});
                     }
                 }
 
@@ -371,12 +458,20 @@ export function cleanupCall() {
     if (localVideo) {
         localVideo.pause();
         localVideo.srcObject = null;
+        localVideo.style.opacity = "1";
     }
 
     const remoteVideo = document.getElementById("remoteVideo");
     if (remoteVideo) {
+        remoteVideo.onloadedmetadata = null;
+        remoteVideo.onplaying = null;
         remoteVideo.pause();
         remoteVideo.srcObject = null;
+    }
+
+    const callScreenEl = document.getElementById("callScreen");
+    if (callScreenEl) {
+        callScreenEl.classList.remove("has-remote-video", "call-accepted");
     }
 
     setCurrentCallUser(null);

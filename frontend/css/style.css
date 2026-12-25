@@ -1301,8 +1301,13 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     display: none;
 }
 
-.video-only {
+.video-only,
+.connected-only {
     display: none;
+}
+
+#callScreen.call-accepted .connected-only {
+    display: flex;
 }
 
 #callScreen.video-mode {
@@ -1311,8 +1316,13 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     padding: var(--space-4) var(--space-3);
 }
 
-#callScreen.video-mode .video-only {
+#callScreen.video-mode.call-accepted .video-only {
     display: flex;
+}
+
+#callScreen.video-mode:not(.call-accepted) .connected-only,
+#callScreen.video-mode:not(.call-accepted) .video-only {
+    display: none;
 }
 
 #callScreen.video-mode .call-avatar-wrap {
@@ -1320,7 +1330,7 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 }
 
 #callScreen.video-mode .remote-video {
-    display: block;
+    display: none;
     position: absolute;
     inset: 0;
     width: 100%;
@@ -1330,20 +1340,35 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     z-index: 1;
 }
 
+#callScreen.video-mode.call-accepted.has-remote-video .remote-video {
+    display: block;
+}
+
 #callScreen.video-mode .local-video {
     display: block;
     position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: #1e293b;
+    z-index: 2;
+    transition: opacity var(--transition), width 0.25s ease, height 0.25s ease, top 0.25s ease, right 0.25s ease, border-radius 0.25s ease;
+}
+
+#callScreen.video-mode.call-accepted.has-remote-video .local-video {
+    inset: auto;
     top: 14px;
     right: 14px;
     width: 96px;
     height: 128px;
-    object-fit: cover;
     border-radius: 14px;
     border: 2px solid rgba(255, 255, 255, 0.75);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
-    background: #1e293b;
     z-index: 3;
-    transition: opacity var(--transition);
 }
 
 .mirror {
@@ -1353,13 +1378,21 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
 #callScreen.video-mode .call-info-block {
     position: relative;
     z-index: 4;
-    align-self: flex-start;
-    text-align: left;
-    max-width: calc(100% - 116px);
-    padding: 8px 12px;
+    align-self: center;
+    text-align: center;
+    max-width: 90%;
+    margin-top: 16px;
+    padding: 8px 14px;
     border-radius: 12px;
     background: rgba(15, 23, 42, 0.55);
     backdrop-filter: blur(8px);
+}
+
+#callScreen.video-mode.call-accepted.has-remote-video .call-info-block {
+    align-self: flex-start;
+    text-align: left;
+    max-width: calc(100% - 116px);
+    margin-top: 0;
 }
 
 #callScreen.video-mode .call-name,
