@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DialBridge Admin — Block List & Reports</title>
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/favicon-circle.png">
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #0f172a;
+            color: #f8fafc;
+            min-height: 100vh;
+            padding: 24px 16px;
+        }
+        .wrap { max-width: 960px; margin: 0 auto; }
+        .top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        h1 { font-size: 1.4rem; }
+        .muted { color: #94a3b8; font-size: 0.85rem; }
+        .card {
+            background: #1e293b;
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 14px;
+            padding: 18px;
+            margin-bottom: 18px;
+        }
+        .card h2 { font-size: 1.05rem; margin-bottom: 12px; }
+        input {
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid #334155;
+            background: #0f172a;
+            color: white;
+            font-size: 0.9rem;
+            outline: none;
+        }
+        button {
+            padding: 9px 14px;
+            border-radius: 10px;
+            border: none;
+            font-weight: 700;
+            font-size: 0.85rem;
+            cursor: pointer;
+        }
+        .btn-primary { background: #6366f1; color: white; }
+        .btn-success { background: #10b981; color: white; }
+        .btn-muted { background: #334155; color: #f8fafc; }
+        .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+        .error { color: #f87171; font-size: 0.85rem; margin-top: 8px; }
+        .ok { color: #4ade80; font-size: 0.85rem; margin-top: 8px; }
+        .table-wrap { overflow-x: auto; }
+        table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        th, td {
+            text-align: left;
+            padding: 10px 8px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+            white-space: nowrap;
+        }
+        th { color: #94a3b8; font-weight: 600; }
+        .pill-red {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 999px;
+            background: rgba(239, 68, 68, 0.2);
+            color: #fca5a5;
+            font-weight: 700;
+            font-size: 0.75rem;
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+
+<body>
+    <div class="wrap">
+        <div class="top">
+            <div>
+                <h1>DialBridge Admin Panel</h1>
+                <p class="muted">Block List, Report Counts & Unblock Management</p>
+            </div>
+            <div id="adminActions" class="row hidden">
+                <button class="btn-primary" onclick="loadModeration()">Refresh</button>
+                <button class="btn-muted" onclick="signOutAdmin()">Sign Out</button>
+            </div>
+        </div>
+
+        <div id="loginCard" class="card">
+            <h2>Admin Sign In</h2>
+            <p class="muted" style="margin-bottom:12px">Enter the <code>ADMIN_KEY</code> configured in your Render environment variables.</p>
+            <form class="row" onsubmit="event.preventDefault(); signInAdmin();">
+                <input id="adminKeyInput" type="password" placeholder="Enter ADMIN_KEY" aria-label="Admin key" style="flex:1; min-width:220px" required>
+                <button type="submit" class="btn-primary">Sign In</button>
+            </form>
+            <p id="loginMsg" class="error"></p>
+        </div>
+
+        <div id="dashboard" class="hidden">
+            <div class="card">
+                <h2>Blocked Users & Device IPs</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>User ID</th>
+                                <th>IP Address</th>
+                                <th>Reports</th>
+                                <th>Blocked At</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody id="blockedBody"></tbody>
+                    </table>
+                </div>
+                <p id="dashMsg"></p>
+            </div>
+
+            <div class="card">
+                <h2>Manual Unblock</h2>
+                <form class="row" onsubmit="event.preventDefault(); manualUnblock();">
+                    <input id="manualUserId" type="text" placeholder="User ID (e.g. +9198... or guest_...)" aria-label="User ID to unblock" style="flex:1; min-width:200px">
+                    <input id="manualIp" type="text" placeholder="IP Address (optional)" aria-label="IP address to unblock" style="flex:1; min-width:160px">
+                    <button type="submit" class="btn-success">Unblock</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <h2>Report Counts</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>User ID</th>
+                                <th>Total Reports</th>
+                            </tr>
+                        </thead>
+                        <tbody id="countsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card">
+                <h2>Recent Reports</h2>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Time</th>
+                                <th>Reported User</th>
+                                <th>Reported By</th>
+                                <th>Reason</th>
+                                <th>Type</th>
+                                <th>IP</th>
+                            </tr>
+                        </thead>
+                        <tbody id="reportsBody"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const KEY_STORAGE = "dialbridge_admin_key";
+
+        function esc(v) {
+            return String(v ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function getAdminKey() {
+            return sessionStorage.getItem(KEY_STORAGE) || "";
+        }
+
+        async function signInAdmin() {
+            const input = document.getElementById("adminKeyInput").value.trim();
+            if (!input) return;
+            sessionStorage.setItem(KEY_STORAGE, input);
+            await loadModeration();
+        }
+
+        function signOutAdmin() {
+            sessionStorage.removeItem(KEY_STORAGE);
+            document.getElementById("dashboard").classList.add("hidden");
+            document.getElementById("adminActions").classList.add("hidden");
+            document.getElementById("loginCard").classList.remove("hidden");
+            document.getElementById("adminKeyInput").value = "";
+        }
+
+        async function loadModeration() {
+            const key = getAdminKey();
+            const loginMsg = document.getElementById("loginMsg");
+            const dashMsg = document.getElementById("dashMsg");
+            loginMsg.innerText = "";
+
+            try {
+                const res = await fetch("/api/admin/moderation", {
+                    headers: { "x-admin-key": key },
+                    cache: "no-store"
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    loginMsg.innerText = data.error || "Unauthorized";
+                    if (res.status === 401) sessionStorage.removeItem(KEY_STORAGE);
+                    return;
+                }
+
+                document.getElementById("loginCard").classList.add("hidden");
+                document.getElementById("dashboard").classList.remove("hidden");
+                document.getElementById("adminActions").classList.remove("hidden");
+                renderBlocked(data.blockedList || []);
+                renderCounts(data.reportCounts || []);
+                renderReports(data.recentReports || []);
+                dashMsg.className = "ok";
+                dashMsg.innerText = `Updated ${new Date().toLocaleTimeString()}`;
+            } catch (err) {
+                loginMsg.innerText = "Network error: " + err.message;
+            }
+        }
+
+        function renderBlocked(list) {
+            const body = document.getElementById("blockedBody");
+            if (!list.length) {
+                body.innerHTML = '<tr><td colspan="5" class="muted">No blocked users or IPs right now.</td></tr>';
+                return;
+            }
+            body.innerHTML = list.map((item) => {
+                const ts = item.blockedAt ? new Date(item.blockedAt).toLocaleString() : "—";
+                return `
+                    <tr>
+                        <td>${esc(item.userId || "—")}</td>
+                        <td>${esc(item.ip || "—")}</td>
+                        <td><span class="pill-red">${esc(item.count ?? 5)}</span></td>
+                        <td>${esc(ts)}</td>
+                        <td>
+                            <button class="btn-success" onclick="unblockEntry('${esc(item.userId || "")}', '${esc(item.ip || "")}')">
+                                Unblock
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        function renderCounts(list) {
+            const body = document.getElementById("countsBody");
+            if (!list.length) {
+                body.innerHTML = '<tr><td colspan="2" class="muted">No reports recorded yet.</td></tr>';
+                return;
+            }
+            body.innerHTML = list.map((item) => `
+                <tr>
+                    <td>${esc(item.userId)}</td>
+                    <td>${esc(item.count)}</td>
+                </tr>
+            `).join("");
+        }
+
+        function renderReports(list) {
+            const body = document.getElementById("reportsBody");
+            if (!list.length) {
+                body.innerHTML = '<tr><td colspan="6" class="muted">No reports yet.</td></tr>';
+                return;
+            }
+            body.innerHTML = list.map((r) => {
+                const ts = r.createdAt ? new Date(r.createdAt).toLocaleString() : "—";
+                return `
+                    <tr>
+                        <td>${esc(ts)}</td>
+                        <td>${esc(r.reportedUserName || r.reportedUserId)}</td>
+                        <td>${esc(r.reporterId)}</td>
+                        <td>${esc(r.reason)}</td>
+                        <td>${esc(r.callType || "audio")}</td>
+                        <td>${esc(r.reportedIp || "—")}</td>
+                    </tr>
+                `;
+            }).join("");
+        }
+
+        async function unblockEntry(userId, ip) {
+            const dashMsg = document.getElementById("dashMsg");
+            try {
+                const res = await fetch("/api/admin/unblock", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "x-admin-key": getAdminKey()
+                    },
+                    body: JSON.stringify({ userId, ip })
+                });
+                const data = await res.json();
+                if (!res.ok || !data.ok) {
+                    dashMsg.className = "error";
+                    dashMsg.innerText = data.error || "Failed to unblock";
+                    return;
+                }
+                await loadModeration();
+                dashMsg.className = "ok";
+                dashMsg.innerText = `Unblocked ${userId || ip} successfully.`;
+            } catch (err) {
+                dashMsg.className = "error";
+                dashMsg.innerText = "Network error: " + err.message;
+            }
+        }
+
+        async function manualUnblock() {
+            const userId = document.getElementById("manualUserId").value.trim();
+            const ip = document.getElementById("manualIp").value.trim();
+            if (!userId && !ip) return;
+            await unblockEntry(userId, ip);
+            document.getElementById("manualUserId").value = "";
+            document.getElementById("manualIp").value = "";
+        }
+
+        if (getAdminKey()) {
+            loadModeration();
+        }
+    </script>
+</body>
+
+</html>

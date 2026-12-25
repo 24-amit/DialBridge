@@ -254,6 +254,104 @@ function createModerationStore() {
     };
   }
 
+  async function getModerationOverview() {
+    await hydrateFromFirestore();
+
+    const blockedMap = new Map();
+    for (const [uid, data] of blockedUsers.entries()) {
+      blockedMap.set(uid, { ...data, userId: uid });
+    }
+    for (const [ip, data] of blockedIps.entries()) {
+      const key = data?.userId || `ip:${ip}`;
+      if (!blockedMap.has(key)) {
+        blockedMap.set(key, { ...data, ip });
+      }
+    }
+
+    const counts = [];
+    for (const [userId, count] of reportCounts.entries()) {
+      counts.push({ userId, count });
+    }
+    counts.sort((a, b) => b.count - a.count);
+
+    let recentReports = [];
+    const firestore = getFirestoreInstance();
+    if (firestore) {
+      try {
+        const snap = await firestore
+          .collection("reports")
+          .orderBy("createdAt", "desc")
+          .limit(50)
+          .get();
+        recentReports = snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      } catch (err) {
+        console.error("Failed to fetch recent reports:", err.message);
+      }
+    }
+
+    const blockedList = Array.from(blockedMap.values()).sort(
+      (a, b) => (b.blockedAt || 0) - (a.blockedAt || 0)
+    );
+
+    return {
+      threshold: REPORT_BLOCK_THRESHOLD,
+      adminEmail: ADMIN_EMAIL,
+      blockedList,
+      reportCounts: counts,
+      recentReports,
+    };
+  }
+
+  async function unblockUserAndIp({ userId, ip } = {}) {
+    await hydrateFromFirestore();
+    const cleanUser = userId ? String(userId).trim() : "";
+    let cleanIp = normalizeIp(ip);
+
+    if (!cleanUser && !cleanIp) {
+      return { ok: false, error: "Provide a userId or IP address to unblock" };
+    }
+
+    // Look up associated IP/userId so both are unblocked together
+    if (cleanUser && blockedUsers.has(cleanUser) && !cleanIp) {
+      cleanIp = normalizeIp(blockedUsers.get(cleanUser)?.ip);
+    }
+    if (cleanUser) {
+      blockedUsers.delete(cleanUser);
+      reportCounts.delete(cleanUser);
+    }
+    if (cleanIp) {
+      blockedIps.delete(cleanIp);
+      for (const [uid, data] of blockedUsers.entries()) {
+        if (normalizeIp(data?.ip) === cleanIp) {
+          blockedUsers.delete(uid);
+          reportCounts.delete(uid);
+        }
+      }
+    }
+
+    const firestore = getFirestoreInstance();
+    if (firestore) {
+      try {
+        if (cleanUser) {
+          await firestore.collection("blocked_users").doc(cleanUser).delete();
+          await firestore.collection("report_counts").doc(cleanUser).delete();
+        }
+        if (cleanIp) {
+          await firestore.collection("blocked_ips").doc(ipToDocId(cleanIp)).delete();
+        }
+      } catch (err) {
+        console.error("Failed to remove block from Firestore:", err.message);
+        return { ok: false, error: `Firestore error: ${err.message}` };
+      }
+    }
+
+    return {
+      ok: true,
+      unblockedUserId: cleanUser || null,
+      unblockedIp: cleanIp || null,
+    };
+  }
+
   return {
     REPORT_BLOCK_THRESHOLD,
     ADMIN_EMAIL,
@@ -261,6 +359,8 @@ function createModerationStore() {
     hydrateFromFirestore,
     isBlocked,
     recordReport,
+    getModerationOverview,
+    unblockUserAndIp,
   };
 }
 

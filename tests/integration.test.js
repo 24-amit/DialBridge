@@ -507,6 +507,41 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     assert.equal(checkData.blocked, true);
     assert.equal(checkData.adminEmail, "amitjangra2004@gmail.com");
 
+    // Admin endpoints require ADMIN_KEY and allow viewing + unblocking user & IP
+    const prevKey = process.env.ADMIN_KEY;
+    process.env.ADMIN_KEY = "test-admin-secret-123";
+    try {
+      const unauth = await fetch(`${baseUrl}/api/admin/moderation`);
+      assert.equal(unauth.status, 401);
+
+      const listRes = await fetch(`${baseUrl}/api/admin/moderation`, {
+        headers: { "x-admin-key": "test-admin-secret-123" },
+      });
+      assert.equal(listRes.status, 200);
+      const listData = await listRes.json();
+      assert.equal(listData.ok, true);
+      assert.ok(listData.blockedList.some((b) => b.userId === "+917000000002" && b.ip === "203.0.113.55"));
+
+      const unblockRes = await fetch(`${baseUrl}/api/admin/unblock`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-key": "test-admin-secret-123",
+        },
+        body: JSON.stringify({ userId: "+917000000002", ip: "203.0.113.55" }),
+      });
+      assert.equal(unblockRes.status, 200);
+      assert.equal((await unblockRes.json()).ok, true);
+
+      const afterUnblock = await fetch(`${baseUrl}/check-block?userId=%2B917000000002`, {
+        headers: { "x-forwarded-for": "203.0.113.55" },
+      });
+      assert.equal((await afterUnblock.json()).blocked, false);
+    } finally {
+      if (prevKey === undefined) delete process.env.ADMIN_KEY;
+      else process.env.ADMIN_KEY = prevKey;
+    }
+
     reporter.disconnect();
     altAccount.disconnect();
   });
