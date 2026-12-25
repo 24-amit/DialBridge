@@ -313,7 +313,12 @@ function attachSignaling(io) {
         reason: reason || "Inappropriate behavior",
       });
 
-      socket.emit("report-result", result);
+      socket.emit("report-result", {
+        ok: result.ok,
+        blockedNow: Boolean(result.blockedNow),
+        message: result.message,
+        error: result.error || null,
+      });
 
       if (result.ok && result.blockedNow) {
         disconnectBlockedTarget(reportedUserId, result.reportedIp || reportedIp, {
@@ -321,6 +326,20 @@ function attachSignaling(io) {
           adminEmail: moderation.ADMIN_EMAIL,
           reason: "reached_report_limit",
         });
+      } else if (result.ok && !result.blockedNow) {
+        // Send warning directly to the reported person showing remaining reports left
+        const warnPayload = {
+          count: result.count,
+          remaining: result.remaining,
+          threshold: result.threshold,
+          reason: result.reason,
+          message: result.warningMessage,
+        };
+        for (const [, sock] of io.sockets.sockets.entries()) {
+          if (sock.data.phone === reportedUserId) {
+            sock.emit("report-warning", warnPayload);
+          }
+        }
       }
     });
 

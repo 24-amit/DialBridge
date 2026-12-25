@@ -40,6 +40,7 @@ import {
     updateOnlineUsersUI,
     appendChatMessage,
     updateChatBadge,
+    showReportWarningModal,
     showBlockedScreen
 } from "./ui.js";
 import { handleForcedLogout } from "./auth.js";
@@ -94,12 +95,14 @@ export function setupSocketEvents() {
 
     socket.on("report-result", (result = {}) => {
         if (result.ok) {
-            alert(result.message || `Report submitted (${result.count}/${result.threshold || 5}).`);
+            alert(result.message || "Report submitted successfully.");
         } else {
-            const btn = document.getElementById("reportBtn");
-            if (btn) btn.disabled = false;
             alert(result.error || "Could not submit report");
         }
+    });
+
+    socket.on("report-warning", (data = {}) => {
+        showReportWarningModal(data);
     });
 
     socket.on("user-blocked", (data = {}) => {

@@ -257,6 +257,30 @@ export function resetUI() {
     updateDisplay();
 }
 
+export function showReportWarningModal({ message, remaining, threshold = 5 } = {}) {
+    const modal = document.getElementById("reportWarningModal");
+    const msgEl = document.getElementById("reportWarningMessage");
+    const countEl = document.getElementById("reportWarningCount");
+
+    if (msgEl) {
+        msgEl.innerText =
+            message ||
+            `Warning: You have been reported. You have ${remaining ?? 0} reports left. If you are reported ${threshold} times, you will be blocked by the platform. Beware and be careful!`;
+    }
+    if (countEl) {
+        const safeRem = Math.max(0, Number(remaining) || 0);
+        countEl.innerText = `${safeRem} ${safeRem === 1 ? "report" : "reports"} left before block`;
+    }
+    if (modal) {
+        modal.classList.add("open");
+    }
+}
+
+window.closeReportWarningModal = () => {
+    const modal = document.getElementById("reportWarningModal");
+    if (modal) modal.classList.remove("open");
+};
+
 export function showBlockedScreen(message, adminEmail = "amitjangra2004@gmail.com") {
     const overlay = document.getElementById("blockedOverlay");
     const msgEl = document.getElementById("blockedMessage");

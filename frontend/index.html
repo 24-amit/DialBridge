@@ -405,7 +405,7 @@
     <div id="reportModal" class="report-modal-backdrop" role="dialog" aria-modal="true" aria-label="Report user">
         <div class="report-modal-card">
             <h3>Report User</h3>
-            <p class="report-modal-sub">Select a reason. Reports are saved for review. Users reaching 5 reports are blocked by device IP.</p>
+            <p class="report-modal-sub">Select a reason. Reports are saved for review. Users reaching 5 reports are blocked by the platform.</p>
             <select id="reportReasonSelect" class="report-reason-select" aria-label="Report reason">
                 <option value="Abusive language">Abusive language</option>
                 <option value="Inappropriate behavior or video">Inappropriate behavior or video</option>
@@ -417,6 +417,16 @@
                 <button type="button" class="report-cancel-btn" onclick="closeReportModal()">Cancel</button>
                 <button type="button" class="report-submit-btn" onclick="submitReport()">Submit Report</button>
             </div>
+        </div>
+    </div>
+
+    <!-- Report Warning Modal (shown to the reported user) -->
+    <div id="reportWarningModal" class="report-modal-backdrop" role="alertdialog" aria-modal="true" aria-label="Report warning">
+        <div class="report-modal-card warning-card">
+            <h3 class="warning-title">⚠️ You Have Been Reported</h3>
+            <p id="reportWarningMessage" class="report-warning-text"></p>
+            <div class="warning-count-pill" id="reportWarningCount"></div>
+            <button type="button" class="warning-ok-btn" onclick="closeReportWarningModal()">I Understand</button>
         </div>
     </div>
 

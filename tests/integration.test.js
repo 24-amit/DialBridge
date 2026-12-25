@@ -446,9 +446,10 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     offender.emit("register", { phone: "+917000000002", sessionId: "off1", displayName: "Offender" });
     await waitMatching(reporter, "online-users-count", (d) => d.count === 2);
 
-    // First 4 reports increment count without blocking
+    // First 4 reports: reporter sees clean confirmation (no count), reported user gets warning with remaining count
     for (let i = 1; i <= 4; i++) {
       const resP = wait(reporter, "report-result");
+      const warnP = wait(offender, "report-warning");
       reporter.emit("report-user", {
         to: "+917000000002",
         toName: "Offender",
@@ -457,9 +458,16 @@ describe("HTTP & Socket.IO Integration Tests", () => {
         reason: "Abusive language",
       });
       const res = await resP;
+      const warn = await warnP;
       assert.equal(res.ok, true);
-      assert.equal(res.count, i);
       assert.equal(res.blockedNow, false);
+      assert.equal(res.count, undefined);
+      assert.ok(res.message.includes("Report submitted"));
+
+      assert.equal(warn.count, i);
+      assert.equal(warn.remaining, 5 - i);
+      assert.ok(warn.message.includes("5 times"));
+      assert.ok(warn.message.toLowerCase().includes("beware"));
     }
 
     // 5th report triggers block for offender and their device IP
@@ -473,7 +481,7 @@ describe("HTTP & Socket.IO Integration Tests", () => {
       reason: "Harassment",
     });
     const res5 = await res5P;
-    assert.equal(res5.count, 5);
+    assert.equal(res5.ok, true);
     assert.equal(res5.blockedNow, true);
 
     const blockedMsg = await blockedP;

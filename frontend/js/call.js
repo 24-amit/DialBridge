@@ -566,8 +566,6 @@ window.submitReport = () => {
         reason
     });
 
-    const btn = document.getElementById("reportBtn");
-    if (btn) btn.disabled = true;
     window.closeReportModal();
 };
 

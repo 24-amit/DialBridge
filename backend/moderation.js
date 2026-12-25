@@ -233,17 +233,24 @@ function createModerationStore() {
       }
     }
 
+    const remaining = Math.max(0, REPORT_BLOCK_THRESHOLD - nextCount);
+
     return {
       ok: true,
       reportedUserId: cleanTarget,
       reportedIp: cleanIp || null,
       count: nextCount,
+      remaining,
       threshold: REPORT_BLOCK_THRESHOLD,
       blockedNow: shouldBlock,
+      reason: cleanReason,
       adminEmail: ADMIN_EMAIL,
       message: shouldBlock
-        ? `Report submitted (${nextCount}/${REPORT_BLOCK_THRESHOLD}). This user has been blocked.`
-        : `Report submitted (${nextCount}/${REPORT_BLOCK_THRESHOLD}). Thank you for helping keep DialBridge safe.`,
+        ? "Report submitted. This user has reached 5 reports and has been blocked."
+        : "Report submitted successfully. Thank you for helping keep DialBridge safe.",
+      warningMessage: shouldBlock
+        ? getBlockedMessage()
+        : `Warning: You have been reported (${cleanReason}). You have ${remaining} ${remaining === 1 ? "report" : "reports"} left. If you are reported ${REPORT_BLOCK_THRESHOLD} times, you will be blocked by the platform. Beware and be careful!`,
     };
   }
 
