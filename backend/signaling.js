@@ -24,7 +24,6 @@ const MISSED_TTL_MS = 24 * 60 * 60 * 1000;
 const {
   saveFcmToken,
   deleteFcmToken,
-  listRegisteredTokenPhones,
   sendIncomingCallPush,
 } = require("./push");
 
@@ -36,22 +35,6 @@ function attachSignaling(io) {
   const pendingMissedCalls = new Map();
   const fcmTokens = new Map();
   const pendingIncomingCalls = new Map();
-
-  // Re-hydrate signed-in Android devices from Firestore after server restart
-  listRegisteredTokenPhones()
-    .then((phones) => {
-      let added = false;
-      for (const p of phones) {
-        if (p && !signedInUsers.has(p)) {
-          signedInUsers.add(p);
-          added = true;
-        }
-      }
-      if (added) {
-        broadcastOnlineCount();
-      }
-    })
-    .catch(() => {});
 
   function clearPendingIncomingCall(to) {
     const pending = pendingIncomingCalls.get(to);
