@@ -7,7 +7,11 @@ function normalizeRegisterPayload(payload) {
     typeof payload === "object" && payload !== null && payload.displayName
       ? String(payload.displayName).trim()
       : null;
-  return { phone, sessionId, displayName };
+  const deviceId =
+    typeof payload === "object" && payload !== null && payload.deviceId
+      ? String(payload.deviceId).trim()
+      : null;
+  return { phone, sessionId, displayName, deviceId };
 }
 
 function pickRandomCandidate(candidates, rng = Math.random) {
@@ -42,6 +46,7 @@ function attachSignaling(io) {
   const fcmTokens = new Map();
   const pendingIncomingCalls = new Map();
   const userIps = new Map();
+  const userDevices = new Map();
   const moderation = createModerationStore();
 
   moderation.hydrateFromFirestore().catch(() => {});
@@ -155,6 +160,7 @@ function attachSignaling(io) {
       socketA.data.peerState = peerState;
       socketA.data.isRandom = Boolean(isRandom);
       socketA.data.callType = safeType;
+      socketA.data.reportedThisCall = false;
     }
     if (socketB) {
       socketB.data.busy = true;
@@ -163,6 +169,7 @@ function attachSignaling(io) {
       socketB.data.peerState = peerState;
       socketB.data.isRandom = Boolean(isRandom);
       socketB.data.callType = safeType;
+      socketB.data.reportedThisCall = false;
     }
   }
 
@@ -176,6 +183,7 @@ function attachSignaling(io) {
       sock.data.peerState = null;
       sock.data.isRandom = false;
       sock.data.callType = "audio";
+      sock.data.reportedThisCall = false;
     }
 
     if (peerPhone) {
@@ -191,13 +199,14 @@ function attachSignaling(io) {
     }
   }
 
-  function disconnectBlockedTarget(blockedUserId, blockedIp, payload) {
+  function disconnectBlockedTarget(blockedUserId, blockedDeviceId, payload) {
     for (const [, sock] of io.sockets.sockets.entries()) {
       const sockPhone = sock.data.phone;
-      const sockIp = sock.data.clientIp || extractClientIp(sock);
+      const sockDevice = sock.data.deviceId;
+      // Only disconnect the exact blocked user or their exact blocked device — never innocent users on shared Wi-Fi
       const matchesUser = blockedUserId && sockPhone === blockedUserId;
-      const matchesIp = blockedIp && sockIp === blockedIp;
-      if (!matchesUser && !matchesIp) continue;
+      const matchesDevice = blockedDeviceId && sockDevice === blockedDeviceId;
+      if (!matchesUser && !matchesDevice) continue;
 
       if (sockPhone) {
         clearPendingIncomingCall(sockPhone);
@@ -224,11 +233,15 @@ function attachSignaling(io) {
     socket.emit("online-users-count", getOnlineStats());
 
     socket.on("register", async (payload) => {
-      const { phone, sessionId, displayName } = normalizeRegisterPayload(payload);
+      const { phone, sessionId, displayName, deviceId } = normalizeRegisterPayload(payload);
       if (!phone) return;
 
       const clientIp = socket.data.clientIp || extractClientIp(socket);
-      const blockStatus = await moderation.isBlocked({ userId: phone, ip: clientIp });
+      const blockStatus = await moderation.isBlocked({
+        userId: phone,
+        deviceId,
+        ip: clientIp,
+      });
       if (blockStatus.blocked) {
         socket.emit("user-blocked", {
           message: blockStatus.message,
@@ -276,10 +289,15 @@ function attachSignaling(io) {
       socket.data.phone = phone;
       socket.data.sessionId = sessionId;
       socket.data.displayName = displayName || null;
+      socket.data.deviceId = deviceId || null;
       socket.data.busy = false;
       socket.data.peerPhone = null;
+      socket.data.reportedThisCall = false;
       if (clientIp) {
         userIps.set(phone, clientIp);
+      }
+      if (deviceId) {
+        userDevices.set(phone, deviceId);
       }
       onlineUsers.set(phone, socket.id);
       signedInUsers.add(phone);
@@ -296,6 +314,16 @@ function attachSignaling(io) {
         return;
       }
 
+      // Allow only 1 report per active call
+      if (socket.data.reportedThisCall) {
+        socket.emit("report-result", {
+          ok: false,
+          error: "You have already reported this person in this call.",
+        });
+        return;
+      }
+      socket.data.reportedThisCall = true;
+
       const targetSocketId = onlineUsers.get(reportedUserId);
       const targetSock = targetSocketId ? io.sockets.sockets.get(targetSocketId) : null;
       const reportedIp =
@@ -303,11 +331,16 @@ function attachSignaling(io) {
         (targetSock ? extractClientIp(targetSock) : "") ||
         userIps.get(reportedUserId) ||
         "";
+      const reportedDeviceId =
+        targetSock?.data?.deviceId ||
+        userDevices.get(reportedUserId) ||
+        "";
 
       const result = await moderation.recordReport({
         reporterId,
         reportedUserId,
         reportedUserName: toName || targetSock?.data?.displayName || reportedUserId,
+        reportedDeviceId,
         reportedIp,
         callType: callType === "video" ? "video" : "audio",
         reason: reason || "Inappropriate behavior",
@@ -320,13 +353,26 @@ function attachSignaling(io) {
         error: result.error || null,
       });
 
-      if (result.ok && result.blockedNow) {
-        disconnectBlockedTarget(reportedUserId, result.reportedIp || reportedIp, {
+      if (!result.ok) {
+        socket.data.reportedThisCall = false;
+        return;
+      }
+
+      // Always disconnect the active call cleanly immediately after reporting
+      if (reporterId) {
+        clearPendingIncomingCall(reportedUserId);
+        clearCallPair(reporterId, socket, !result.blockedNow);
+        socket.emit("call-ended");
+        broadcastOnlineCount();
+      }
+
+      if (result.blockedNow) {
+        disconnectBlockedTarget(reportedUserId, result.reportedDeviceId || reportedDeviceId, {
           message: moderation.getBlockedMessage(),
           adminEmail: moderation.ADMIN_EMAIL,
           reason: "reached_report_limit",
         });
-      } else if (result.ok && !result.blockedNow) {
+      } else {
         // Send warning directly to the reported person showing remaining reports left
         const warnPayload = {
           count: result.count,

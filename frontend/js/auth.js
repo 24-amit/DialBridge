@@ -1,6 +1,7 @@
 import {
     myNumber,
     SESSION_ID,
+    DEVICE_ID,
     isLoggingOut,
     setMyNumber,
     setSocket,
@@ -46,7 +47,10 @@ import {
 
 async function checkIfBlocked(userId = "") {
     try {
-        const qs = userId ? `?userId=${encodeURIComponent(userId)}` : "";
+        const params = new URLSearchParams();
+        if (userId) params.set("userId", userId);
+        if (DEVICE_ID) params.set("deviceId", DEVICE_ID);
+        const qs = params.toString() ? `?${params.toString()}` : "";
         const res = await fetch(`https://dialbridge.onrender.com/check-block${qs}`, {
             cache: "no-store"
         });
@@ -354,6 +358,7 @@ function registerSocketAndPresence() {
             socket.emit("register", {
                 phone: myNumber,
                 sessionId: SESSION_ID,
+                deviceId: DEVICE_ID,
                 displayName
             });
             registerFcmTokenIfReady();
@@ -521,6 +526,7 @@ export async function startApp() {
             socket.emit("register", {
                 phone: myNumber,
                 sessionId: SESSION_ID,
+                deviceId: DEVICE_ID,
                 displayName
             });
             registerFcmTokenIfReady();

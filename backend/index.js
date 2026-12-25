@@ -60,12 +60,13 @@ function createServer() {
     res.json({ ok: true, notified });
   });
 
-  // Pre-login check so blocked users/device IPs cannot register with any number
+  // Pre-login check so blocked users/devices cannot register with any number
   app.get("/check-block", async (req, res) => {
     try {
       const userId = req.query?.userId ? String(req.query.userId).trim() : "";
+      const deviceId = req.query?.deviceId ? String(req.query.deviceId).trim() : "";
       const ip = extractClientIp(req);
-      const status = await signaling.moderation.isBlocked({ userId, ip });
+      const status = await signaling.moderation.isBlocked({ userId, deviceId, ip });
       res.json(status);
     } catch (err) {
       res.status(500).json({ blocked: false, error: err.message });
@@ -100,8 +101,9 @@ function createServer() {
   app.post("/api/admin/unblock", requireAdminKey, async (req, res) => {
     try {
       const userId = req.body?.userId ? String(req.body.userId).trim() : "";
+      const deviceId = req.body?.deviceId ? String(req.body.deviceId).trim() : "";
       const ip = req.body?.ip ? String(req.body.ip).trim() : "";
-      const result = await signaling.moderation.unblockUserAndIp({ userId, ip });
+      const result = await signaling.moderation.unblockUserAndIp({ userId, deviceId, ip });
       res.status(result.ok ? 200 : 400).json(result);
     } catch (err) {
       res.status(500).json({ ok: false, error: err.message });

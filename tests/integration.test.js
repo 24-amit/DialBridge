@@ -435,21 +435,56 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     bob.disconnect();
   });
 
-  it("counts reports and blocks user + device IP after 5 reports with admin email", async () => {
-    const reporter = connectClient();
+  it("allows only 1 report per call, disconnects after report, and blocks ONLY offender device (not shared Wi-Fi reporter)", async () => {
+    const reporter = connectClient({
+      extraHeaders: { "x-forwarded-for": "203.0.113.55" },
+    });
     const offender = connectClient({
       extraHeaders: { "x-forwarded-for": "203.0.113.55" },
     });
     await Promise.all([wait(reporter, "connect"), wait(offender, "connect")]);
 
-    reporter.emit("register", { phone: "+917000000001", sessionId: "rep1", displayName: "Reporter" });
-    offender.emit("register", { phone: "+917000000002", sessionId: "off1", displayName: "Offender" });
+    reporter.emit("register", {
+      phone: "+917000000001",
+      sessionId: "rep1",
+      deviceId: "rep-device-1",
+      displayName: "Reporter",
+    });
+    offender.emit("register", {
+      phone: "+917000000002",
+      sessionId: "off1",
+      deviceId: "off-device-1",
+      displayName: "Offender",
+    });
     await waitMatching(reporter, "online-users-count", (d) => d.count === 2);
 
-    // First 4 reports: reporter sees clean confirmation (no count), reported user gets warning with remaining count
+    // Track that the innocent reporter on the SAME Wi-Fi IP is NEVER blocked
+    let reporterWasBlocked = false;
+    reporter.on("user-blocked", () => { reporterWasBlocked = true; });
+
+    // First 4 reports across 4 calls: 1 per call, disconnects call, warns offender
     for (let i = 1; i <= 4; i++) {
-      const resP = wait(reporter, "report-result");
+      const incP = wait(offender, "incoming-call");
+      reporter.emit("call-user", { to: "+917000000002", from: "+917000000001", callType: "video" });
+      await incP;
+
+      const resP =
+        i === 1
+          ? new Promise((resolve) => {
+              const results = [];
+              const onResult = (r) => {
+                results.push(r);
+                if (results.length === 2) {
+                  reporter.off("report-result", onResult);
+                  resolve(results);
+                }
+              };
+              reporter.on("report-result", onResult);
+            })
+          : wait(reporter, "report-result");
       const warnP = wait(offender, "report-warning");
+      const repEndP = wait(reporter, "call-ended");
+      const offEndP = wait(offender, "call-ended");
       reporter.emit("report-user", {
         to: "+917000000002",
         toName: "Offender",
@@ -457,8 +492,25 @@ describe("HTTP & Socket.IO Integration Tests", () => {
         callType: "video",
         reason: "Abusive language",
       });
-      const res = await resP;
+      // Reporting a 2nd time in the same active call must be rejected
+      if (i === 1) {
+        reporter.emit("report-user", {
+          to: "+917000000002",
+          from: "+917000000001",
+          reason: "Spam",
+        });
+      }
+
+      const rawRes = await resP;
+      const res = i === 1 ? rawRes.find((r) => r.ok === true) : rawRes;
+      if (i === 1) {
+        const dup = rawRes.find((r) => r.ok === false);
+        assert.ok(dup, "expected duplicate report in same call to be rejected");
+        assert.equal(dup.ok, false);
+      }
       const warn = await warnP;
+      await Promise.all([repEndP, offEndP]);
+
       assert.equal(res.ok, true);
       assert.equal(res.blockedNow, false);
       assert.equal(res.count, undefined);
@@ -470,7 +522,11 @@ describe("HTTP & Socket.IO Integration Tests", () => {
       assert.ok(warn.message.toLowerCase().includes("beware"));
     }
 
-    // 5th report triggers block for offender and their device IP
+    // 5th call & 5th report triggers block ONLY on offender + offender device
+    const inc5P = wait(offender, "incoming-call");
+    reporter.emit("call-user", { to: "+917000000002", from: "+917000000001", callType: "video" });
+    await inc5P;
+
     const res5P = wait(reporter, "report-result");
     const blockedP = wait(offender, "user-blocked");
     reporter.emit("report-user", {
@@ -488,26 +544,41 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     assert.ok(blockedMsg.message.includes("amitjangra2004@gmail.com"));
     assert.equal(blockedMsg.adminEmail, "amitjangra2004@gmail.com");
 
-    // Trying to register from the SAME IP with a DIFFERENT phone number is blocked
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(reporterWasBlocked, false);
+    assert.equal(reporter.connected, true);
+
+    // Same DEVICE trying a different phone number IS blocked
     const altAccount = connectClient({
       extraHeaders: { "x-forwarded-for": "203.0.113.55" },
     });
     await wait(altAccount, "connect");
     const altBlockedP = wait(altAccount, "user-blocked");
-    altAccount.emit("register", { phone: "+917000009999", sessionId: "alt1" });
+    altAccount.emit("register", {
+      phone: "+917000009999",
+      sessionId: "alt1",
+      deviceId: "off-device-1",
+    });
     const altBlocked = await altBlockedP;
     assert.ok(altBlocked.message.includes("amitjangra2004@gmail.com"));
 
-    // Pre-login /check-block endpoint also blocks that IP for any number
-    const checkRes = await fetch(`${baseUrl}/check-block?userId=%2B917000008888`, {
-      headers: { "x-forwarded-for": "203.0.113.55" },
-    });
-    assert.equal(checkRes.status, 200);
-    const checkData = await checkRes.json();
+    // Innocent reporter's DIFFERENT device on the SAME Wi-Fi IP is NOT blocked
+    const repCheck = await fetch(
+      `${baseUrl}/check-block?userId=%2B917000000001&deviceId=rep-device-1`,
+      { headers: { "x-forwarded-for": "203.0.113.55" } }
+    );
+    assert.equal((await repCheck.json()).blocked, false);
+
+    // Offender's device IS blocked by /check-block even with another number
+    const offCheck = await fetch(
+      `${baseUrl}/check-block?userId=%2B917000008888&deviceId=off-device-1`,
+      { headers: { "x-forwarded-for": "203.0.113.55" } }
+    );
+    const checkData = await offCheck.json();
     assert.equal(checkData.blocked, true);
     assert.equal(checkData.adminEmail, "amitjangra2004@gmail.com");
 
-    // Admin endpoints require ADMIN_KEY and allow viewing + unblocking user & IP
+    // Admin endpoints require ADMIN_KEY and allow viewing + unblocking user & device
     const prevKey = process.env.ADMIN_KEY;
     process.env.ADMIN_KEY = "test-admin-secret-123";
     try {
@@ -520,7 +591,11 @@ describe("HTTP & Socket.IO Integration Tests", () => {
       assert.equal(listRes.status, 200);
       const listData = await listRes.json();
       assert.equal(listData.ok, true);
-      assert.ok(listData.blockedList.some((b) => b.userId === "+917000000002" && b.ip === "203.0.113.55"));
+      assert.ok(
+        listData.blockedList.some(
+          (b) => b.userId === "+917000000002" && b.deviceId === "off-device-1"
+        )
+      );
 
       const unblockRes = await fetch(`${baseUrl}/api/admin/unblock`, {
         method: "POST",
@@ -528,14 +603,15 @@ describe("HTTP & Socket.IO Integration Tests", () => {
           "Content-Type": "application/json",
           "x-admin-key": "test-admin-secret-123",
         },
-        body: JSON.stringify({ userId: "+917000000002", ip: "203.0.113.55" }),
+        body: JSON.stringify({ userId: "+917000000002", deviceId: "off-device-1" }),
       });
       assert.equal(unblockRes.status, 200);
       assert.equal((await unblockRes.json()).ok, true);
 
-      const afterUnblock = await fetch(`${baseUrl}/check-block?userId=%2B917000000002`, {
-        headers: { "x-forwarded-for": "203.0.113.55" },
-      });
+      const afterUnblock = await fetch(
+        `${baseUrl}/check-block?userId=%2B917000000002&deviceId=off-device-1`,
+        { headers: { "x-forwarded-for": "203.0.113.55" } }
+      );
       assert.equal((await afterUnblock.json()).blocked, false);
     } finally {
       if (prevKey === undefined) delete process.env.ADMIN_KEY;

@@ -40,20 +40,21 @@ describe("Backend Signaling Unit Tests", () => {
       phone: "+919876543210",
       sessionId: null,
       displayName: null,
+      deviceId: null,
     });
   });
 
   it("normalizeRegisterPayload handles object payload with sessionId and displayName", () => {
     assert.deepEqual(
       normalizeRegisterPayload({ phone: " +911234567890 ", sessionId: "abc", displayName: " Amit " }),
-      { phone: "+911234567890", sessionId: "abc", displayName: "Amit" }
+      { phone: "+911234567890", sessionId: "abc", displayName: "Amit", deviceId: null }
     );
   });
 
   it("normalizeRegisterPayload handles empty/invalid payloads", () => {
-    assert.deepEqual(normalizeRegisterPayload(null), { phone: "", sessionId: null, displayName: null });
-    assert.deepEqual(normalizeRegisterPayload({}), { phone: "", sessionId: null, displayName: null });
-    assert.deepEqual(normalizeRegisterPayload(""), { phone: "", sessionId: null, displayName: null });
+    assert.deepEqual(normalizeRegisterPayload(null), { phone: "", sessionId: null, displayName: null, deviceId: null });
+    assert.deepEqual(normalizeRegisterPayload({}), { phone: "", sessionId: null, displayName: null, deviceId: null });
+    assert.deepEqual(normalizeRegisterPayload(""), { phone: "", sessionId: null, displayName: null, deviceId: null });
   });
 
   it("pickRandomCandidate returns null when list is empty", () => {

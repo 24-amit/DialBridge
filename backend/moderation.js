@@ -37,8 +37,9 @@ function extractClientIp(source) {
 
 function createModerationStore() {
   const reportCounts = new Map(); // userId -> number
-  const blockedUsers = new Map(); // userId -> { userId, ip, count, blockedAt, reason }
-  const blockedIps = new Map(); // ip -> { userId, ip, count, blockedAt, reason }
+  const blockedUsers = new Map(); // userId -> { userId, deviceId, ip, count, blockedAt, reason }
+  const blockedDevices = new Map(); // deviceId -> { userId, deviceId, ip, count, blockedAt, reason }
+  const blockedIps = new Map(); // manual admin IP blocks only
   let hydrated = false;
 
   async function hydrateFromFirestore() {
@@ -48,9 +49,10 @@ function createModerationStore() {
     hydrated = true;
 
     try {
-      const [countsSnap, usersSnap, ipsSnap] = await Promise.all([
+      const [countsSnap, usersSnap, devicesSnap, ipsSnap] = await Promise.all([
         firestore.collection("report_counts").get(),
         firestore.collection("blocked_users").get(),
+        firestore.collection("blocked_devices").get(),
         firestore.collection("blocked_ips").get(),
       ]);
 
@@ -65,19 +67,26 @@ function createModerationStore() {
         const data = doc.data();
         if (doc.id && data) {
           blockedUsers.set(doc.id, data);
-          if (data.ip) blockedIps.set(normalizeIp(data.ip), data);
+          if (data.deviceId) blockedDevices.set(String(data.deviceId), data);
+        }
+      });
+
+      devicesSnap.forEach((doc) => {
+        const data = doc.data();
+        if (doc.id && data) {
+          blockedDevices.set(doc.id, data);
         }
       });
 
       ipsSnap.forEach((doc) => {
         const data = doc.data();
-        if (data?.ip) {
+        if (data?.ip && data?.manual === true) {
           blockedIps.set(normalizeIp(data.ip), data);
         }
       });
 
       console.log(
-        `Moderation loaded: ${blockedUsers.size} blocked users, ${blockedIps.size} blocked IPs`
+        `Moderation loaded: ${blockedUsers.size} blocked users, ${blockedDevices.size} blocked devices, ${blockedIps.size} manual IP blocks`
       );
     } catch (err) {
       hydrated = false;
@@ -85,9 +94,10 @@ function createModerationStore() {
     }
   }
 
-  async function isBlocked({ userId, ip } = {}) {
+  async function isBlocked({ userId, deviceId, ip } = {}) {
     await hydrateFromFirestore();
     const cleanUser = userId ? String(userId).trim() : "";
+    const cleanDevice = deviceId ? String(deviceId).trim() : "";
     const cleanIp = normalizeIp(ip);
 
     if (cleanUser && blockedUsers.has(cleanUser)) {
@@ -99,6 +109,16 @@ function createModerationStore() {
       };
     }
 
+    if (cleanDevice && blockedDevices.has(cleanDevice)) {
+      return {
+        blocked: true,
+        reason: "device_blocked",
+        adminEmail: ADMIN_EMAIL,
+        message: getBlockedMessage(),
+      };
+    }
+
+    // Only enforce IP block for explicit manual admin IP blocks (never auto-block shared Wi-Fi IPs)
     if (cleanIp && blockedIps.has(cleanIp)) {
       return {
         blocked: true,
@@ -108,7 +128,6 @@ function createModerationStore() {
       };
     }
 
-    // Double-check Firestore in case an admin manually added/removed a block
     const firestore = getFirestoreInstance();
     if (firestore) {
       try {
@@ -125,14 +144,14 @@ function createModerationStore() {
             };
           }
         }
-        if (cleanIp) {
-          const ipSnap = await firestore.collection("blocked_ips").doc(ipToDocId(cleanIp)).get();
-          if (ipSnap.exists) {
-            const data = ipSnap.data() || { ip: cleanIp };
-            blockedIps.set(cleanIp, data);
+        if (cleanDevice) {
+          const devSnap = await firestore.collection("blocked_devices").doc(cleanDevice).get();
+          if (devSnap.exists) {
+            const data = devSnap.data() || { deviceId: cleanDevice };
+            blockedDevices.set(cleanDevice, data);
             return {
               blocked: true,
-              reason: "ip_blocked",
+              reason: "device_blocked",
               adminEmail: ADMIN_EMAIL,
               message: getBlockedMessage(),
             };
@@ -154,6 +173,7 @@ function createModerationStore() {
     reporterId,
     reportedUserId,
     reportedUserName = null,
+    reportedDeviceId = "",
     reportedIp = "",
     callType = "audio",
     reason = "Inappropriate behavior",
@@ -162,6 +182,7 @@ function createModerationStore() {
 
     const cleanReporter = reporterId ? String(reporterId).trim() : "";
     const cleanTarget = reportedUserId ? String(reportedUserId).trim() : "";
+    const cleanDevice = reportedDeviceId ? String(reportedDeviceId).trim() : "";
     const cleanIp = normalizeIp(reportedIp);
     const cleanReason = String(reason || "Inappropriate behavior").trim().slice(0, 200);
     const cleanCallType = callType === "video" ? "video" : "audio";
@@ -182,6 +203,7 @@ function createModerationStore() {
     if (shouldBlock) {
       blockRecord = {
         userId: cleanTarget,
+        deviceId: cleanDevice || null,
         ip: cleanIp || null,
         count: nextCount,
         blockedAt: now,
@@ -189,8 +211,8 @@ function createModerationStore() {
         adminEmail: ADMIN_EMAIL,
       };
       blockedUsers.set(cleanTarget, blockRecord);
-      if (cleanIp) {
-        blockedIps.set(cleanIp, blockRecord);
+      if (cleanDevice) {
+        blockedDevices.set(cleanDevice, blockRecord);
       }
     }
 
@@ -202,6 +224,7 @@ function createModerationStore() {
           reporterId: cleanReporter || "unknown",
           reportedUserId: cleanTarget,
           reportedUserName: reportedUserName || cleanTarget,
+          reportedDeviceId: cleanDevice || null,
           reportedIp: cleanIp || null,
           callType: cleanCallType,
           reason: cleanReason,
@@ -215,16 +238,17 @@ function createModerationStore() {
             count: nextCount,
             lastReportedAt: now,
             lastIp: cleanIp || null,
+            lastDeviceId: cleanDevice || null,
           },
           { merge: true }
         );
 
         if (shouldBlock && blockRecord) {
           await firestore.collection("blocked_users").doc(cleanTarget).set(blockRecord, { merge: true });
-          if (cleanIp) {
+          if (cleanDevice) {
             await firestore
-              .collection("blocked_ips")
-              .doc(ipToDocId(cleanIp))
+              .collection("blocked_devices")
+              .doc(cleanDevice)
               .set(blockRecord, { merge: true });
           }
         }
@@ -238,6 +262,7 @@ function createModerationStore() {
     return {
       ok: true,
       reportedUserId: cleanTarget,
+      reportedDeviceId: cleanDevice || null,
       reportedIp: cleanIp || null,
       count: nextCount,
       remaining,
@@ -260,6 +285,12 @@ function createModerationStore() {
     const blockedMap = new Map();
     for (const [uid, data] of blockedUsers.entries()) {
       blockedMap.set(uid, { ...data, userId: uid });
+    }
+    for (const [devId, data] of blockedDevices.entries()) {
+      const key = data?.userId || `device:${devId}`;
+      if (!blockedMap.has(key)) {
+        blockedMap.set(key, { ...data, deviceId: devId });
+      }
     }
     for (const [ip, data] of blockedIps.entries()) {
       const key = data?.userId || `ip:${ip}`;
@@ -302,31 +333,36 @@ function createModerationStore() {
     };
   }
 
-  async function unblockUserAndIp({ userId, ip } = {}) {
+  async function unblockUserAndIp({ userId, deviceId, ip } = {}) {
     await hydrateFromFirestore();
     const cleanUser = userId ? String(userId).trim() : "";
+    let cleanDevice = deviceId ? String(deviceId).trim() : "";
     let cleanIp = normalizeIp(ip);
 
-    if (!cleanUser && !cleanIp) {
-      return { ok: false, error: "Provide a userId or IP address to unblock" };
+    if (!cleanUser && !cleanDevice && !cleanIp) {
+      return { ok: false, error: "Provide a userId, deviceId, or IP address to unblock" };
     }
 
-    // Look up associated IP/userId so both are unblocked together
-    if (cleanUser && blockedUsers.has(cleanUser) && !cleanIp) {
-      cleanIp = normalizeIp(blockedUsers.get(cleanUser)?.ip);
+    if (cleanUser && blockedUsers.has(cleanUser)) {
+      const record = blockedUsers.get(cleanUser);
+      if (!cleanDevice && record?.deviceId) cleanDevice = String(record.deviceId);
+      if (!cleanIp && record?.ip) cleanIp = normalizeIp(record.ip);
     }
     if (cleanUser) {
       blockedUsers.delete(cleanUser);
       reportCounts.delete(cleanUser);
     }
-    if (cleanIp) {
-      blockedIps.delete(cleanIp);
+    if (cleanDevice) {
+      blockedDevices.delete(cleanDevice);
       for (const [uid, data] of blockedUsers.entries()) {
-        if (normalizeIp(data?.ip) === cleanIp) {
+        if (data?.deviceId === cleanDevice) {
           blockedUsers.delete(uid);
           reportCounts.delete(uid);
         }
       }
+    }
+    if (cleanIp) {
+      blockedIps.delete(cleanIp);
     }
 
     const firestore = getFirestoreInstance();
@@ -335,6 +371,9 @@ function createModerationStore() {
         if (cleanUser) {
           await firestore.collection("blocked_users").doc(cleanUser).delete();
           await firestore.collection("report_counts").doc(cleanUser).delete();
+        }
+        if (cleanDevice) {
+          await firestore.collection("blocked_devices").doc(cleanDevice).delete();
         }
         if (cleanIp) {
           await firestore.collection("blocked_ips").doc(ipToDocId(cleanIp)).delete();
@@ -348,6 +387,7 @@ function createModerationStore() {
     return {
       ok: true,
       unblockedUserId: cleanUser || null,
+      unblockedDeviceId: cleanDevice || null,
       unblockedIp: cleanIp || null,
     };
   }

@@ -15,6 +15,7 @@ import {
     setCallStartTime,
     caller,
     SESSION_ID,
+    DEVICE_ID,
     callType,
     isChatOpen,
     unreadChatCount,
@@ -97,6 +98,8 @@ export function setupSocketEvents() {
         if (result.ok) {
             alert(result.message || "Report submitted successfully.");
         } else {
+            const btn = document.getElementById("reportBtn");
+            if (btn) btn.disabled = false;
             alert(result.error || "Could not submit report");
         }
     });
@@ -451,6 +454,7 @@ export async function handleNativeCallAction(data) {
         socket.emit("register", {
             phone: myNumber,
             sessionId: SESSION_ID,
+            deviceId: DEVICE_ID,
             displayName: Store.getItem("userDisplayName") || formatCaller(myNumber)
         });
 

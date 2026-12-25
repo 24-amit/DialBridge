@@ -5,12 +5,28 @@ function createSessionId() {
     return "sess-" + Date.now() + "-" + Math.random().toString(36).slice(2, 11);
 }
 
+function getOrCreateDeviceId() {
+    try {
+        if (typeof localStorage !== "undefined") {
+            let existing = localStorage.getItem("dialbridge_device_id");
+            if (existing) return existing;
+            const created = "dev-" + createSessionId();
+            localStorage.setItem("dialbridge_device_id", created);
+            return created;
+        }
+    } catch (_) {
+        // Fallback when localStorage is unavailable
+    }
+    return "dev-" + createSessionId();
+}
+
 export let socket = null;
 export let myNumber = null;
 export let currentCallUser = null;
 export let currentCallUserName = null;
 export let callerName = null;
 export let SESSION_ID = createSessionId();
+export let DEVICE_ID = getOrCreateDeviceId();
 export let number = "";
 
 export let callStartTime = null;

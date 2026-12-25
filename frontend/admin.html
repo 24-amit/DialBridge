@@ -244,7 +244,7 @@
                         <td><span class="pill-red">${esc(item.count ?? 5)}</span></td>
                         <td>${esc(ts)}</td>
                         <td>
-                            <button class="btn-success" onclick="unblockEntry('${esc(item.userId || "")}', '${esc(item.ip || "")}')">
+                            <button class="btn-success" onclick="unblockEntry('${esc(item.userId || "")}', '${esc(item.deviceId || "")}', '${esc(item.ip || "")}')">
                                 Unblock
                             </button>
                         </td>
@@ -288,7 +288,7 @@
             }).join("");
         }
 
-        async function unblockEntry(userId, ip) {
+        async function unblockEntry(userId, deviceId, ip) {
             const dashMsg = document.getElementById("dashMsg");
             try {
                 const res = await fetch("/api/admin/unblock", {
@@ -297,7 +297,7 @@
                         "Content-Type": "application/json",
                         "x-admin-key": getAdminKey()
                     },
-                    body: JSON.stringify({ userId, ip })
+                    body: JSON.stringify({ userId, deviceId, ip })
                 });
                 const data = await res.json();
                 if (!res.ok || !data.ok) {
@@ -307,7 +307,7 @@
                 }
                 await loadModeration();
                 dashMsg.className = "ok";
-                dashMsg.innerText = `Unblocked ${userId || ip} successfully.`;
+                dashMsg.innerText = `Unblocked ${userId || deviceId || ip} successfully.`;
             } catch (err) {
                 dashMsg.className = "error";
                 dashMsg.innerText = "Network error: " + err.message;
@@ -318,7 +318,7 @@
             const userId = document.getElementById("manualUserId").value.trim();
             const ip = document.getElementById("manualIp").value.trim();
             if (!userId && !ip) return;
-            await unblockEntry(userId, ip);
+            await unblockEntry(userId, "", ip);
             document.getElementById("manualUserId").value = "";
             document.getElementById("manualIp").value = "";
         }
