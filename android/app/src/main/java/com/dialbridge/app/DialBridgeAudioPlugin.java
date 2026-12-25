@@ -7,7 +7,12 @@ import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioTrack;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
 import android.os.Build;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -28,6 +33,7 @@ public class DialBridgeAudioPlugin extends Plugin {
     private Thread ringbackThread;
     private final AtomicBoolean ringbackPlaying = new AtomicBoolean(false);
     private volatile AudioTrack activeRingbackTrack;
+    private volatile Ringtone incomingRingtone;
 
     private void requestVoiceFocus(AudioManager audioManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -266,6 +272,83 @@ public class DialBridgeAudioPlugin extends Plugin {
         });
     }
 
+    private void stopIncomingRingtoneInternal() {
+        Ringtone rt = incomingRingtone;
+        incomingRingtone = null;
+        if (rt != null) {
+            try {
+                if (rt.isPlaying()) {
+                    rt.stop();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        try {
+            Vibrator vibrator = (Vibrator) getContext().getSystemService(Context.VIBRATOR_SERVICE);
+            if (vibrator != null) {
+                vibrator.cancel();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    @PluginMethod
+    public void startIncomingRingtone(PluginCall call) {
+        Context context = getContext();
+        bridge.executeOnMainThread(() -> {
+            stopIncomingRingtoneInternal();
+            try {
+                AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                int ringerMode = am != null ? am.getRingerMode() : AudioManager.RINGER_MODE_NORMAL;
+
+                if (ringerMode != AudioManager.RINGER_MODE_SILENT) {
+                    Vibrator vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                    if (vibrator != null && vibrator.hasVibrator()) {
+                        long[] pattern = new long[]{0, 500, 500};
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                        } else {
+                            vibrator.vibrate(pattern, 0);
+                        }
+                    }
+                }
+
+                if (ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                    Uri uri = RingtoneManager.getActualDefaultRingtoneUri(context, RingtoneManager.TYPE_RINGTONE);
+                    if (uri == null) {
+                        uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                    }
+                    if (uri != null) {
+                        Ringtone rt = RingtoneManager.getRingtone(context, uri);
+                        if (rt != null) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                rt.setAudioAttributes(new AudioAttributes.Builder()
+                                        .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                        .build());
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                rt.setLooping(true);
+                            }
+                            incomingRingtone = rt;
+                            rt.play();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void stopIncomingRingtone(PluginCall call) {
+        bridge.executeOnMainThread(() -> {
+            stopIncomingRingtoneInternal();
+            call.resolve();
+        });
+    }
+
     @PluginMethod
     public void stopRingback(PluginCall call) {
         stopRingbackInternal();
@@ -298,6 +381,7 @@ public class DialBridgeAudioPlugin extends Plugin {
     @PluginMethod
     public void resetAudio(PluginCall call) {
         stopRingbackInternal();
+        stopIncomingRingtoneInternal();
         isCallAudioActive = false;
         Context context = getContext();
         AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -324,6 +408,7 @@ public class DialBridgeAudioPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         stopRingbackInternal();
+        stopIncomingRingtoneInternal();
         super.handleOnDestroy();
     }
 }

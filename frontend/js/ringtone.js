@@ -124,7 +124,14 @@ export function startRingtone() {
     stopRingtones();
     currentMode = "ringtone";
 
-    // Clear incoming phone ringtone: dual harmonic chime + vibrate on mobile
+    // On native Android, always use the phone's own default incoming ringtone
+    const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
+    if (nativeAudio && typeof nativeAudio.startIncomingRingtone === "function") {
+        nativeAudio.startIncomingRingtone().catch(() => {});
+        return;
+    }
+
+    // Website / laptop fallback chime + vibrate if supported
     const play = () => {
         playToneBurst([523.25, 659.25], 400, 0.18, false);
         setTimeout(() => {
@@ -161,6 +168,9 @@ export function stopRingtones() {
     const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
     if (nativeAudio && typeof nativeAudio.stopRingback === "function") {
         nativeAudio.stopRingback().catch(() => {});
+    }
+    if (nativeAudio && typeof nativeAudio.stopIncomingRingtone === "function") {
+        nativeAudio.stopIncomingRingtone().catch(() => {});
     }
     if (typeof navigator.vibrate === "function") {
         try {
