@@ -347,4 +347,47 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     userBack.disconnect();
     observer.disconnect();
   });
+
+  it("holds ringing call across FCM callee socket reconnect and passes peer info on call-accepted", async () => {
+    const caller = connectClient();
+    const callee1 = connectClient();
+    await Promise.all([wait(caller, "connect"), wait(callee1, "connect")]);
+
+    caller.emit("register", { phone: "+919000000001", sessionId: "hc1", displayName: "Laptop Caller" });
+    callee1.emit("register", { phone: "+919000000002", sessionId: "hc2", displayName: "Guest OpVEty" });
+    callee1.emit("register-fcm-token", { phone: "+919000000002", token: "fake-token-handoff" });
+    await waitMatching(caller, "online-users-count", (d) => d.count === 2);
+
+    const inc1P = wait(callee1, "incoming-call");
+    caller.emit("random-call", { from: "+919000000001", fromName: "Laptop Caller" });
+    await inc1P;
+
+    // Track that caller NEVER receives call-ended during callee wake-up reconnect
+    let endedUnexpectedly = false;
+    const endedHandler = () => { endedUnexpectedly = true; };
+    caller.on("call-ended", endedHandler);
+
+    callee1.disconnect();
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(endedUnexpectedly, false);
+
+    // Callee reconnects from notification Answer and accepts
+    const callee2 = connectClient();
+    await wait(callee2, "connect");
+    const inc2P = wait(callee2, "incoming-call");
+    callee2.emit("register", { phone: "+919000000002", sessionId: "hc2-new", displayName: "Guest OpVEty" });
+    const reDelivered = await inc2P;
+    assert.equal(reDelivered.from, "+919000000001");
+
+    const accP = wait(caller, "call-accepted");
+    callee2.emit("call-accepted", { to: "+919000000001", from: "+919000000002" });
+    const accData = await accP;
+    assert.equal(accData.from, "+919000000002");
+    assert.equal(accData.fromName, "Guest OpVEty");
+    assert.equal(endedUnexpectedly, false);
+
+    caller.off("call-ended", endedHandler);
+    caller.disconnect();
+    callee2.disconnect();
+  });
 });

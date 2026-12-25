@@ -98,12 +98,14 @@ export function updateOnlineUsersUI(count, available = count, signedInCount = co
     const backgroundCount = Math.max(0, safeSignedIn - safeCount);
 
     if (textEl) {
-        textEl.innerText = `${safeSignedIn} online`;
+        textEl.innerText = backgroundCount > 0
+            ? `${safeSignedIn} online (${safeCount} active)`
+            : `${safeSignedIn} online`;
     }
     if (badgeEl) {
         badgeEl.classList.toggle("is-online", safeSignedIn > 0);
         badgeEl.title = backgroundCount > 0
-            ? `${safeSignedIn} online (${safeCount} active, ${backgroundCount} background)`
+            ? `${safeSignedIn} signed in (${safeCount} active right now, ${backgroundCount} in background)`
             : `${safeSignedIn} user${safeSignedIn === 1 ? "" : "s"} online (${safeAvailable} available)`;
     }
     if (randomBtn) {

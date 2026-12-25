@@ -145,14 +145,20 @@ function attachSignaling(io) {
     io.emit("online-users-count", getOnlineStats());
   }
 
-  function setCallBusy(socketA, phoneA, socketB, phoneB) {
+  function setCallBusy(socketA, phoneA, socketB, phoneB, peerState = "RINGING", isRandom = false) {
     if (socketA) {
       socketA.data.busy = true;
       socketA.data.peerPhone = phoneB || null;
+      socketA.data.role = "caller";
+      socketA.data.peerState = peerState;
+      socketA.data.isRandom = Boolean(isRandom);
     }
     if (socketB) {
       socketB.data.busy = true;
       socketB.data.peerPhone = phoneA || null;
+      socketB.data.role = "callee";
+      socketB.data.peerState = peerState;
+      socketB.data.isRandom = Boolean(isRandom);
     }
   }
 
@@ -162,6 +168,9 @@ function attachSignaling(io) {
     if (sock) {
       sock.data.busy = false;
       sock.data.peerPhone = null;
+      sock.data.role = null;
+      sock.data.peerState = null;
+      sock.data.isRandom = false;
     }
 
     if (peerPhone) {
@@ -417,7 +426,7 @@ function attachSignaling(io) {
 
       const resolvedCallerName = fromName || socket.data.displayName || null;
       const resolvedPeerName = pick.socket.data.displayName || null;
-      setCallBusy(socket, callerPhone, pick.socket, pick.phone);
+      setCallBusy(socket, callerPhone, pick.socket, pick.phone, "RINGING", true);
       broadcastOnlineCount();
 
       socket.emit("random-call-matched", { to: pick.phone, toName: resolvedPeerName });
@@ -444,11 +453,14 @@ function attachSignaling(io) {
       const callerId = onlineUsers.get(to);
       const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
       if (callerSock && receiverPhone) {
-        setCallBusy(callerSock, to, socket, receiverPhone);
+        setCallBusy(callerSock, to, socket, receiverPhone, "CONNECTED", callerSock.data.isRandom);
         broadcastOnlineCount();
       }
       if (callerId) {
-        io.to(callerId).emit("call-accepted");
+        io.to(callerId).emit("call-accepted", {
+          from: receiverPhone || null,
+          fromName: socket.data.displayName || null,
+        });
       }
     });
 
@@ -533,14 +545,60 @@ function attachSignaling(io) {
 
     socket.on("disconnect", () => {
       const phone = socket.data.phone;
-      if (socket.data.peerPhone) {
-        clearPendingIncomingCall(socket.data.peerPhone);
-      }
+      const peerPhone = socket.data.peerPhone;
+      const isRingingFcmCallee =
+        socket.data.role === "callee" &&
+        socket.data.peerState === "RINGING" &&
+        peerPhone &&
+        fcmTokens.has(phone);
 
       // Only clean up onlineUsers if this socket is still the active one for that phone
       if (phone && onlineUsers.get(phone) === socket.id) {
-        clearCallPair(phone, socket, true);
         onlineUsers.delete(phone);
+
+        if (isRingingFcmCallee) {
+          // Android app likely disconnected briefly while waking from notification Answer:
+          // hold the ringing call in pendingIncomingCalls so the caller does NOT see "Call Ended"!
+          const callerId = onlineUsers.get(peerPhone);
+          const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
+          if (callerSock && callerSock.data.peerPhone === phone) {
+            const isRandom = Boolean(socket.data.isRandom);
+            const callerName = callerSock.data.displayName || null;
+            clearPendingIncomingCall(phone);
+            const timer = setTimeout(() => {
+              const stale = pendingIncomingCalls.get(phone);
+              if (!stale || stale.callerSocketId !== callerSock.id) return;
+              pendingIncomingCalls.delete(phone);
+              if (callerSock.data.peerPhone === phone) {
+                callerSock.data.busy = false;
+                callerSock.data.peerPhone = null;
+                callerSock.data.role = null;
+                callerSock.data.peerState = null;
+                broadcastOnlineCount();
+              }
+              queueMissedCall(phone, { from: peerPhone, fromName: callerName, isRandom });
+              if (callerSock.connected) {
+                callerSock.emit("user-offline");
+              }
+            }, PENDING_CALL_TTL_MS);
+
+            pendingIncomingCalls.set(phone, {
+              from: peerPhone,
+              fromName: callerName,
+              isRandom,
+              callerSocketId: callerSock.id,
+              ts: Date.now(),
+              timer,
+            });
+            broadcastOnlineCount();
+            return;
+          }
+        }
+
+        if (peerPhone) {
+          clearPendingIncomingCall(peerPhone);
+        }
+        clearCallPair(phone, socket, true);
         broadcastOnlineCount();
       }
     });

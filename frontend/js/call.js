@@ -175,7 +175,7 @@ window.makeRandomCall = () => {
     }
 
     if (onlineUsersCount === 1) {
-        alert("No other online users available right now");
+        alert("No other active users are open right now");
         return;
     }
 

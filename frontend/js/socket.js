@@ -147,15 +147,27 @@ export function setupSocketEvents() {
         showCallScreen("Ringing...");
     });
 
-    socket.on("call-accepted", async () => {
+    socket.on("call-accepted", async (data = {}) => {
+        // Restore peer info if server provided it (protects against any brief reset/reconnect race)
+        const targetId = data?.from || currentCallUser;
+        if (!targetId) {
+            return;
+        }
+        if (data?.from && data.from !== currentCallUser) {
+            setCurrentCallUser(data.from);
+        }
+        if (data?.fromName) {
+            setCurrentCallUserName(data.fromName);
+        }
+
         clearResetTimeout();
         stopRingtones();
         setCallState("IN_CALL");
         showCallScreen("Connecting...");
         const started = await startWebRTC(true);
         if (!started) {
-            if (currentCallUser) {
-                socket.emit("end-call", { to: currentCallUser, from: myNumber });
+            if (targetId) {
+                socket.emit("end-call", { to: targetId, from: myNumber });
             }
             setCallState("IDLE");
             cleanupCall();
