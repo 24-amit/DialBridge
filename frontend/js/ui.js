@@ -87,20 +87,24 @@ export function showCallScreen(status) {
     document.getElementById("remoteMuteIndicator").style.display = "none";
 }
 
-export function updateOnlineUsersUI(count, available = count) {
+export function updateOnlineUsersUI(count, available = count, signedInCount = count) {
     const textEl = document.getElementById("onlineCountText");
     const badgeEl = document.getElementById("onlineUsersBadge");
     const randomBtn = document.getElementById("randomCallBtn");
 
     const safeCount = Math.max(0, Number(count) || 0);
     const safeAvailable = Math.max(0, Number(available) || 0);
+    const safeSignedIn = Math.max(safeCount, Number(signedInCount) || 0);
+    const backgroundCount = Math.max(0, safeSignedIn - safeCount);
 
     if (textEl) {
-        textEl.innerText = `${safeCount} online`;
+        textEl.innerText = `${safeSignedIn} online`;
     }
     if (badgeEl) {
-        badgeEl.classList.toggle("is-online", safeCount > 0);
-        badgeEl.title = `${safeCount} user${safeCount === 1 ? "" : "s"} online (${safeAvailable} available)`;
+        badgeEl.classList.toggle("is-online", safeSignedIn > 0);
+        badgeEl.title = backgroundCount > 0
+            ? `${safeSignedIn} online (${safeCount} active, ${backgroundCount} background)`
+            : `${safeSignedIn} user${safeSignedIn === 1 ? "" : "s"} online (${safeAvailable} available)`;
     }
     if (randomBtn) {
         randomBtn.title = safeCount > 1

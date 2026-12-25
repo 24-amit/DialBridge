@@ -187,11 +187,25 @@ async function sendIncomingCallPush({ token, to, from, fromName, isRandom = fals
   }
 }
 
+async function listRegisteredTokenPhones() {
+  initPushIfConfigured();
+  if (!firestore) return [];
+  try {
+    const snap = await firestore.collection("fcm_tokens").select().get();
+    return snap.docs.map((doc) => doc.id).filter(Boolean);
+  } catch (err) {
+    console.error("Failed to list registered FCM token phones:", err.message);
+    return [];
+  }
+}
+
 module.exports = {
   initPushIfConfigured,
   isPushConfigured,
   getPushDiagnostics,
   saveFcmToken,
+  deleteFcmToken,
   getStoredFcmToken,
+  listRegisteredTokenPhones,
   sendIncomingCallPush,
 };

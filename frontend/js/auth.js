@@ -422,6 +422,13 @@ window.logout = async () => {
         console.error("Failed to update status on logout:", err);
     }
 
+    if (socket?.connected && myNumber) {
+        try {
+            socket.emit("logout", { phone: myNumber });
+        } catch (_) {
+            // Ignore
+        }
+    }
     disconnectSocketPermanently();
     signOut(auth).catch(() => {});
     window.Capacitor?.Plugins?.FirebaseAuthentication?.signOut?.().catch(() => {});

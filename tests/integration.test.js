@@ -313,4 +313,38 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     caller.disconnect();
     callee.disconnect();
   });
+
+  it("keeps signedInCount unchanged on close/disconnect and decrements on explicit logout", async () => {
+    const observer = connectClient();
+    const user = connectClient();
+    const initStatsP = wait(observer, "online-users-count");
+    await Promise.all([wait(observer, "connect"), wait(user, "connect")]);
+    const baseSignedIn = (await initStatsP).signedInCount;
+
+    const regP = waitMatching(observer, "online-users-count", (d) => d.count === 2 && d.signedInCount === baseSignedIn + 2);
+    observer.emit("register", { phone: "+911110000001", sessionId: "obs1" });
+    user.emit("register", { phone: "+911110000002", sessionId: "usr1" });
+    await regP;
+
+    // Closing app without logging out drops live count but keeps signedInCount unchanged
+    const discP = waitMatching(observer, "online-users-count", (d) => d.count === 1);
+    user.disconnect();
+    const afterClose = await discP;
+    assert.equal(afterClose.signedInCount, baseSignedIn + 2);
+
+    // Reconnecting and clicking Logout decrements signedInCount by 1
+    const userBack = connectClient();
+    await wait(userBack, "connect");
+    const backP = waitMatching(observer, "online-users-count", (d) => d.count === 2 && d.signedInCount === baseSignedIn + 2);
+    userBack.emit("register", { phone: "+911110000002", sessionId: "usr1" });
+    await backP;
+
+    const logoutP = waitMatching(observer, "online-users-count", (d) => d.signedInCount === baseSignedIn + 1);
+    userBack.emit("logout", { phone: "+911110000002" });
+    const afterLogout = await logoutP;
+    assert.equal(afterLogout.signedInCount, baseSignedIn + 1);
+
+    userBack.disconnect();
+    observer.disconnect();
+  });
 });

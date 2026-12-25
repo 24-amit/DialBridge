@@ -21,15 +21,37 @@ function pickRandomCandidate(candidates, rng = Math.random) {
 const MAX_MISSED_PER_USER = 20;
 const MISSED_TTL_MS = 24 * 60 * 60 * 1000;
 
-const { saveFcmToken, sendIncomingCallPush } = require("./push");
+const {
+  saveFcmToken,
+  deleteFcmToken,
+  listRegisteredTokenPhones,
+  sendIncomingCallPush,
+} = require("./push");
 
 const PENDING_CALL_TTL_MS = 30 * 1000;
 
 function attachSignaling(io) {
   const onlineUsers = new Map();
+  const signedInUsers = new Set();
   const pendingMissedCalls = new Map();
   const fcmTokens = new Map();
   const pendingIncomingCalls = new Map();
+
+  // Re-hydrate signed-in Android devices from Firestore after server restart
+  listRegisteredTokenPhones()
+    .then((phones) => {
+      let added = false;
+      for (const p of phones) {
+        if (p && !signedInUsers.has(p)) {
+          signedInUsers.add(p);
+          added = true;
+        }
+      }
+      if (added) {
+        broadcastOnlineCount();
+      }
+    })
+    .catch(() => {});
 
   function clearPendingIncomingCall(to) {
     const pending = pendingIncomingCalls.get(to);
@@ -111,7 +133,12 @@ function attachSignaling(io) {
     const entries = pruneAndGetOnlineEntries();
     const count = entries.length;
     const available = entries.filter(({ socket }) => !socket.data.busy).length;
-    return { count, available };
+    const signedInSet = new Set(signedInUsers);
+    for (const { phone } of entries) {
+      signedInSet.add(phone);
+    }
+    const signedInCount = signedInSet.size;
+    return { count, available, signedInCount };
   }
 
   function broadcastOnlineCount() {
@@ -195,9 +222,26 @@ function attachSignaling(io) {
       socket.data.busy = false;
       socket.data.peerPhone = null;
       onlineUsers.set(phone, socket.id);
+      signedInUsers.add(phone);
       broadcastOnlineCount();
       flushMissedCalls(phone, socket);
       deliverPendingIncomingCall(phone, socket);
+    });
+
+    socket.on("logout", ({ phone } = {}) => {
+      const targetPhone = (phone && String(phone).trim()) || socket.data.phone;
+      if (!targetPhone) return;
+
+      signedInUsers.delete(targetPhone);
+      fcmTokens.delete(targetPhone);
+      deleteFcmToken(targetPhone).catch(() => {});
+      clearPendingIncomingCall(targetPhone);
+
+      if (onlineUsers.get(targetPhone) === socket.id) {
+        clearCallPair(targetPhone, socket, true);
+        onlineUsers.delete(targetPhone);
+      }
+      broadcastOnlineCount();
     });
 
     socket.on("register-fcm-token", ({ phone, token } = {}) => {
