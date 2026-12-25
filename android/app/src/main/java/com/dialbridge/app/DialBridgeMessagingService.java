@@ -43,7 +43,7 @@ public class DialBridgeMessagingService extends FirebaseMessagingService {
         if ("cancel_call".equals(type)) {
             cancelIncomingCallNotification(this);
             String callerId = data.get("callerId");
-            DialBridgePushPlugin.emitCallAction("decline", callerId != null ? callerId : "", "", false);
+            DialBridgePushPlugin.emitCallActionIfLive("cancel", callerId != null ? callerId : "");
             return;
         }
         if (!"incoming_call".equals(type)) return;

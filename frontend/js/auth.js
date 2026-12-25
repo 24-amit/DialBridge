@@ -512,6 +512,9 @@ export async function startApp() {
     loadCallHistory(myNumber);
     bindReconnectListeners();
 
+    // Prevent duplicate sockets if startApp() is ever invoked twice
+    disconnectSocketPermanently();
+
     // Connect Socket.IO with polling fallback so strict networks don't flicker offline
     setSocket(
         io("https://dialbridge.onrender.com", {

@@ -88,6 +88,21 @@ public class DialBridgePushPlugin extends Plugin {
         }
     }
 
+    public static void emitCallActionIfLive(String action, String from) {
+        DialBridgePushPlugin instance = activeInstance;
+        if (instance == null) return;
+
+        JSObject data = new JSObject();
+        data.put("action", action != null ? action : "cancel");
+        data.put("from", from != null ? from : "");
+        data.put("fromName", "");
+        data.put("isRandom", false);
+        data.put("callType", "audio");
+        data.put("ts", System.currentTimeMillis());
+
+        instance.notifyListeners("callAction", data, true);
+    }
+
     @PluginMethod
     public void consumePendingCallAction(PluginCall call) {
         JSObject action = pendingCallAction;

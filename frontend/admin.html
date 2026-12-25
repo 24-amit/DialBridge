@@ -104,12 +104,13 @@
 
         <div id="dashboard" class="hidden">
             <div class="card">
-                <h2>Blocked Users & Device IPs</h2>
+                <h2>Blocked Users & Devices</h2>
                 <div class="table-wrap">
                     <table>
                         <thead>
                             <tr>
                                 <th>User ID</th>
+                                <th>Device ID</th>
                                 <th>IP Address</th>
                                 <th>Reports</th>
                                 <th>Blocked At</th>
@@ -125,7 +126,8 @@
             <div class="card">
                 <h2>Manual Unblock</h2>
                 <form class="row" onsubmit="event.preventDefault(); manualUnblock();">
-                    <input id="manualUserId" type="text" placeholder="User ID (e.g. +9198... or guest_...)" aria-label="User ID to unblock" style="flex:1; min-width:200px">
+                    <input id="manualUserId" type="text" placeholder="User ID (e.g. +9198... or guest_...)" aria-label="User ID to unblock" style="flex:1; min-width:190px">
+                    <input id="manualDeviceId" type="text" placeholder="Device ID (optional)" aria-label="Device ID to unblock" style="flex:1; min-width:180px">
                     <input id="manualIp" type="text" placeholder="IP Address (optional)" aria-label="IP address to unblock" style="flex:1; min-width:160px">
                     <button type="submit" class="btn-success">Unblock</button>
                 </form>
@@ -232,7 +234,7 @@
         function renderBlocked(list) {
             const body = document.getElementById("blockedBody");
             if (!list.length) {
-                body.innerHTML = '<tr><td colspan="5" class="muted">No blocked users or IPs right now.</td></tr>';
+                body.innerHTML = '<tr><td colspan="6" class="muted">No blocked users or devices right now.</td></tr>';
                 return;
             }
             body.innerHTML = list.map((item) => {
@@ -240,11 +242,15 @@
                 return `
                     <tr>
                         <td>${esc(item.userId || "—")}</td>
+                        <td>${esc(item.deviceId || "—")}</td>
                         <td>${esc(item.ip || "—")}</td>
                         <td><span class="pill-red">${esc(item.count ?? 5)}</span></td>
                         <td>${esc(ts)}</td>
                         <td>
-                            <button class="btn-success" onclick="unblockEntry('${esc(item.userId || "")}', '${esc(item.deviceId || "")}', '${esc(item.ip || "")}')">
+                            <button class="btn-success js-unblock-btn"
+                                data-user-id="${esc(item.userId || "")}"
+                                data-device-id="${esc(item.deviceId || "")}"
+                                data-ip="${esc(item.ip || "")}">
                                 Unblock
                             </button>
                         </td>
@@ -252,6 +258,16 @@
                 `;
             }).join("");
         }
+
+        document.getElementById("blockedBody")?.addEventListener("click", (e) => {
+            const btn = e.target.closest(".js-unblock-btn");
+            if (!btn) return;
+            unblockEntry(
+                btn.dataset.userId || "",
+                btn.dataset.deviceId || "",
+                btn.dataset.ip || ""
+            );
+        });
 
         function renderCounts(list) {
             const body = document.getElementById("countsBody");
@@ -316,10 +332,12 @@
 
         async function manualUnblock() {
             const userId = document.getElementById("manualUserId").value.trim();
+            const deviceId = document.getElementById("manualDeviceId").value.trim();
             const ip = document.getElementById("manualIp").value.trim();
-            if (!userId && !ip) return;
-            await unblockEntry(userId, "", ip);
+            if (!userId && !deviceId && !ip) return;
+            await unblockEntry(userId, deviceId, ip);
             document.getElementById("manualUserId").value = "";
+            document.getElementById("manualDeviceId").value = "";
             document.getElementById("manualIp").value = "";
         }
 

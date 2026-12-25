@@ -295,7 +295,7 @@ export function showBlockedScreen(message, adminEmail = "amitjangra2004@gmail.co
     if (msgEl) {
         msgEl.innerText =
             message ||
-            `Your account and device IP have been blocked after receiving 5 reports. Contact the administrator at ${adminEmail} to unblock or continue.`;
+            `Your account and device have been blocked after receiving 5 reports. Contact the administrator at ${adminEmail} to unblock or continue.`;
     }
     if (emailEl) {
         emailEl.innerText = adminEmail;

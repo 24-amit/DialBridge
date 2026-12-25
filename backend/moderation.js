@@ -4,7 +4,7 @@ const REPORT_BLOCK_THRESHOLD = 5;
 const ADMIN_EMAIL = "amitjangra2004@gmail.com";
 
 function getBlockedMessage() {
-  return `Your account and device IP have been blocked after receiving ${REPORT_BLOCK_THRESHOLD} reports. Contact the administrator at ${ADMIN_EMAIL} to unblock or continue.`;
+  return `Your account and device have been blocked after receiving ${REPORT_BLOCK_THRESHOLD} reports. Contact the administrator at ${ADMIN_EMAIL} to unblock or continue.`;
 }
 
 function normalizeIp(raw) {

@@ -203,7 +203,8 @@ export function setupSocketEvents() {
         startRingtone();
         showIncomingCallNotification({
             callerLabel: displayLabel,
-            isRandom: Boolean(data.isRandom)
+            isRandom: Boolean(data.isRandom),
+            callType: incomingType
         });
     });
 
@@ -390,20 +391,29 @@ export async function handleNativeCallAction(data) {
     const isRandom = Boolean(data?.isRandom);
     const actionType = data?.callType === "video" ? "video" : "audio";
 
-    if (action === "decline") {
+    if (action === "decline" || action === "cancel") {
+        // Ignore stale cancel/decline events meant for a different caller or active call
+        if (CALL_STATE === "IN_CALL" && caller !== from) {
+            return;
+        }
+        if (CALL_STATE === "RINGING" && caller && caller !== from) {
+            return;
+        }
         stopRingtones();
         closeIncomingCallNotification();
         const incomingEl = document.getElementById("incoming");
         if (incomingEl) incomingEl.style.display = "none";
-        if (socket?.connected) {
+        if (action === "decline" && socket?.connected) {
             socket.emit("call-rejected", { to: from, from: myNumber });
         }
-        setCaller(null);
-        setCallerName(null);
-        setCurrentCallUser(null);
-        setCurrentCallUserName(null);
-        setCallType("audio");
-        setCallState("IDLE");
+        if (CALL_STATE !== "IN_CALL") {
+            setCaller(null);
+            setCallerName(null);
+            setCurrentCallUser(null);
+            setCurrentCallUserName(null);
+            setCallType("audio");
+            setCallState("IDLE");
+        }
         return;
     }
 

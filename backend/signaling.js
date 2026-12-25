@@ -96,6 +96,7 @@ function attachSignaling(io) {
       from: entry.from,
       fromName: entry.fromName || null,
       isRandom: Boolean(entry.isRandom),
+      callType: entry.callType === "video" ? "video" : "audio",
       ts: entry.ts || now,
     });
     if (existing.length > MAX_MISSED_PER_USER) {
@@ -253,6 +254,8 @@ function attachSignaling(io) {
         }, 150);
         return;
       }
+
+      if (!socket.connected) return;
 
       // Clean up if this socket previously registered a different phone number
       if (socket.data.phone && socket.data.phone !== phone) {
@@ -447,6 +450,10 @@ function attachSignaling(io) {
       const callerPhone = from || socket.data.phone;
       const resolvedCallerName = fromName || socket.data.displayName || null;
 
+      if (socket.data.busy || (callerPhone && to === callerPhone)) {
+        return;
+      }
+
       if (!receiverSock) {
         const pushSent = await sendIncomingCallPush({
           token: fcmTokens.get(to),
@@ -500,6 +507,7 @@ function attachSignaling(io) {
               from: callerPhone,
               fromName: resolvedCallerName,
               isRandom: false,
+              callType: safeCallType,
             });
             if (socket.connected) {
               socket.emit("user-offline");
@@ -524,6 +532,7 @@ function attachSignaling(io) {
           from: callerPhone,
           fromName: resolvedCallerName,
           isRandom: false,
+          callType: safeCallType,
         });
         socket.emit("user-offline");
         return;
@@ -659,16 +668,31 @@ function attachSignaling(io) {
 
     socket.on("call-rejected", ({ to, from } = {}) => {
       const rejectorPhone = from || socket.data.phone;
+      if (rejectorPhone) {
+        clearPendingIncomingCall(rejectorPhone);
+      }
       const callerId = onlineUsers.get(to);
       const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
 
       if (socket.data.peerPhone === to) {
         socket.data.busy = false;
         socket.data.peerPhone = null;
+        socket.data.role = null;
+        socket.data.peerState = null;
+        socket.data.isRandom = false;
+        socket.data.callType = "audio";
+        socket.data.pushDispatched = false;
+        socket.data.reportedThisCall = false;
       }
       if (callerSock && callerSock.data.peerPhone === rejectorPhone) {
         callerSock.data.busy = false;
         callerSock.data.peerPhone = null;
+        callerSock.data.role = null;
+        callerSock.data.peerState = null;
+        callerSock.data.isRandom = false;
+        callerSock.data.callType = "audio";
+        callerSock.data.pushDispatched = false;
+        callerSock.data.reportedThisCall = false;
       }
 
       if (callerId) {
@@ -708,43 +732,52 @@ function attachSignaling(io) {
     });
 
     socket.on("end-call", ({ to, from } = {}) => {
-      const callerPhone = from || socket.data.phone;
+      const callerPhone = socket.data.phone || from;
+      const activePeer = to || socket.data.peerPhone || null;
+      if (socket.data.phone && activePeer && socket.data.peerPhone !== activePeer) {
+        return;
+      }
       const wasRingingTo =
-        (socket.data.role === "caller" && socket.data.peerState === "RINGING" && to) ||
+        (socket.data.role === "caller" && socket.data.peerState === "RINGING" && activePeer) ||
         null;
-      if (to) clearPendingIncomingCall(to);
+      if (activePeer) clearPendingIncomingCall(activePeer);
       if (socket.data.peerPhone) clearPendingIncomingCall(socket.data.peerPhone);
 
-      const receiverId = onlineUsers.get(to);
-      const callerId = onlineUsers.get(callerPhone);
+      const receiverId = activePeer ? onlineUsers.get(activePeer) : null;
+      const callerId = callerPhone ? onlineUsers.get(callerPhone) : null;
 
       const receiverSock = receiverId ? io.sockets.sockets.get(receiverId) : null;
       const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
 
-      if (socket.data.peerPhone === to || !to) {
-        socket.data.busy = false;
-        socket.data.peerPhone = null;
-        socket.data.role = null;
-        socket.data.peerState = null;
-        socket.data.pushDispatched = false;
+      const isPairedWithReceiver =
+        Boolean(receiverSock) &&
+        (!callerPhone || !receiverSock.data.peerPhone || receiverSock.data.peerPhone === callerPhone);
+
+      const resetSocketCall = (s) => {
+        s.data.busy = false;
+        s.data.peerPhone = null;
+        s.data.role = null;
+        s.data.peerState = null;
+        s.data.isRandom = false;
+        s.data.callType = "audio";
+        s.data.pushDispatched = false;
+        s.data.reportedThisCall = false;
+      };
+
+      if (socket.data.peerPhone === activePeer || !activePeer) {
+        resetSocketCall(socket);
       }
-      if (receiverSock) {
-        receiverSock.data.busy = false;
-        receiverSock.data.peerPhone = null;
-        receiverSock.data.role = null;
-        receiverSock.data.peerState = null;
-        receiverSock.data.pushDispatched = false;
+      if (receiverSock && isPairedWithReceiver) {
+        resetSocketCall(receiverSock);
       }
-      if (callerSock) {
-        callerSock.data.busy = false;
-        callerSock.data.peerPhone = null;
-        callerSock.data.role = null;
-        callerSock.data.peerState = null;
-        callerSock.data.pushDispatched = false;
+      if (callerSock && (!activePeer || !callerSock.data.peerPhone || callerSock.data.peerPhone === activePeer)) {
+        resetSocketCall(callerSock);
       }
 
-      if (receiverId) io.to(receiverId).emit("call-ended");
-      if (callerId && callerId !== receiverId) io.to(callerId).emit("call-ended");
+      if (receiverId && isPairedWithReceiver) io.to(receiverId).emit("call-ended");
+      if (callerId && callerId !== receiverId && (!activePeer || callerId === socket.id)) {
+        io.to(callerId).emit("call-ended");
+      }
       if (wasRingingTo) {
         sendCancelCallPush({
           token: fcmTokens.get(wasRingingTo),
@@ -794,7 +827,7 @@ function attachSignaling(io) {
                 callerSock.data.callType = "audio";
                 broadcastOnlineCount();
               }
-              queueMissedCall(phone, { from: peerPhone, fromName: callerName, isRandom });
+              queueMissedCall(phone, { from: peerPhone, fromName: callerName, isRandom, callType });
               sendCancelCallPush({
                 token: fcmTokens.get(phone),
                 to: phone,
@@ -839,13 +872,23 @@ function attachSignaling(io) {
     if (!to && !from) return false;
     let notified = false;
 
+    const resetSock = (s) => {
+      s.data.busy = false;
+      s.data.peerPhone = null;
+      s.data.role = null;
+      s.data.peerState = null;
+      s.data.isRandom = false;
+      s.data.callType = "audio";
+      s.data.pushDispatched = false;
+      s.data.reportedThisCall = false;
+    };
+
     if (from) {
       const pending = clearPendingIncomingCall(from);
       if (pending) {
         const pendingCallerSock = io.sockets.sockets.get(pending.callerSocketId);
         if (pendingCallerSock && pendingCallerSock.data.peerPhone === from) {
-          pendingCallerSock.data.busy = false;
-          pendingCallerSock.data.peerPhone = null;
+          resetSock(pendingCallerSock);
         }
         if (pendingCallerSock) {
           pendingCallerSock.emit("call-rejected", { from });
@@ -857,16 +900,14 @@ function attachSignaling(io) {
     const receiverId = from ? onlineUsers.get(from) : null;
     const receiverSock = receiverId ? io.sockets.sockets.get(receiverId) : null;
     if (receiverSock && (!to || receiverSock.data.peerPhone === to)) {
-      receiverSock.data.busy = false;
-      receiverSock.data.peerPhone = null;
+      resetSock(receiverSock);
     }
 
     if (to) {
       const callerId = onlineUsers.get(to);
       const callerSock = callerId ? io.sockets.sockets.get(callerId) : null;
       if (callerSock && (!from || callerSock.data.peerPhone === from)) {
-        callerSock.data.busy = false;
-        callerSock.data.peerPhone = null;
+        resetSock(callerSock);
       }
       if (callerId && !notified) {
         io.to(callerId).emit("call-rejected", { from: from || null });

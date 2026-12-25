@@ -621,4 +621,74 @@ describe("HTTP & Socket.IO Integration Tests", () => {
     reporter.disconnect();
     altAccount.disconnect();
   });
+
+  it("blocks forged end-call from unrelated users, ignores self-call, and enforces pre-accept & XSS-safe UI contracts", async () => {
+    const fs = require("fs");
+    const path = require("path");
+
+    const alice = connectClient();
+    const bob = connectClient();
+    const mallory = connectClient();
+    await Promise.all([wait(alice, "connect"), wait(bob, "connect"), wait(mallory, "connect")]);
+
+    alice.emit("register", { phone: "+916000000001", sessionId: "e2e-a", deviceId: "dev-a" });
+    bob.emit("register", { phone: "+916000000002", sessionId: "e2e-b", deviceId: "dev-b" });
+    mallory.emit("register", { phone: "+916000000003", sessionId: "e2e-m", deviceId: "dev-m" });
+    await new Promise((r) => setTimeout(r, 80));
+
+    // Self-call is ignored (no incoming-call on alice)
+    let selfIncoming = false;
+    alice.on("incoming-call", () => { selfIncoming = true; });
+    alice.emit("call-user", { to: "+916000000001", from: "+916000000001", callType: "video" });
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(selfIncoming, false);
+
+    // Alice calls Bob and Bob accepts
+    const bobInc = wait(bob, "incoming-call");
+    alice.emit("call-user", { to: "+916000000002", from: "+916000000001", callType: "video" });
+    await bobInc;
+    const aliceAcc = wait(alice, "call-accepted");
+    bob.emit("call-accepted", { to: "+916000000001", from: "+916000000002", callType: "video" });
+    await aliceAcc;
+
+    // Mallory tries to forge end-call targeting Alice/Bob — must be ignored
+    let bobEnded = false;
+    let aliceEnded = false;
+    bob.on("call-ended", () => { bobEnded = true; });
+    alice.on("call-ended", () => { aliceEnded = true; });
+    mallory.emit("end-call", { to: "+916000000002", from: "+916000000001" });
+    await new Promise((r) => setTimeout(r, 120));
+    assert.equal(bobEnded, false);
+    assert.equal(aliceEnded, false);
+
+    // Real end-call from Alice disconnects both cleanly
+    const realEndA = wait(alice, "call-ended");
+    const realEndB = wait(bob, "call-ended");
+    alice.emit("end-call", { to: "+916000000002", from: "+916000000001" });
+    await Promise.all([realEndA, realEndB]);
+
+    // Verify UI & XSS safety contracts
+    const rootDir = path.join(__dirname, "..");
+    const indexHtml = fs.readFileSync(path.join(rootDir, "frontend/index.html"), "utf8");
+    const adminHtml = fs.readFileSync(path.join(rootDir, "frontend/admin.html"), "utf8");
+    const historyJs = fs.readFileSync(path.join(rootDir, "frontend/js/history.js"), "utf8");
+
+    assert.ok(indexHtml.includes('class="action-btn audio-only"'));
+    assert.ok(!indexHtml.includes("device IP have been blocked"));
+    assert.ok(adminHtml.includes("js-unblock-btn"));
+    assert.ok(adminHtml.includes("manualDeviceId"));
+    assert.ok(!adminHtml.includes('onclick="unblockEntry('));
+    assert.ok(historyJs.includes("data-peer-id"));
+    assert.ok(!historyJs.includes('onclick="dialFromHistory('));
+
+    // Also confirm /push-status endpoint responds cleanly
+    const pushRes = await fetch(`${baseUrl}/push-status`);
+    assert.equal(pushRes.status, 200);
+    const pushJson = await pushRes.json();
+    assert.equal(typeof pushJson.fcmEnabled, "boolean");
+
+    alice.disconnect();
+    bob.disconnect();
+    mallory.disconnect();
+  });
 });

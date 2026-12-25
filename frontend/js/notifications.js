@@ -7,7 +7,7 @@ export function requestNotificationPermission() {
     }
 }
 
-export function showIncomingCallNotification({ callerLabel, isRandom = false }) {
+export function showIncomingCallNotification({ callerLabel, isRandom = false, callType = "audio" }) {
     if (typeof Notification === "undefined") return;
     if (Notification.permission !== "granted") return;
 
@@ -18,7 +18,10 @@ export function showIncomingCallNotification({ callerLabel, isRandom = false }) 
     closeIncomingCallNotification();
 
     try {
-        const title = isRandom ? "Incoming Random Call" : "Incoming DialBridge Call";
+        const isVideo = callType === "video";
+        const title = isRandom
+            ? (isVideo ? "Incoming Random Video Call" : "Incoming Random Call")
+            : (isVideo ? "Incoming Video Call" : "Incoming DialBridge Call");
         const body = callerLabel
             ? `${callerLabel} is calling you`
             : "Tap to answer call";
