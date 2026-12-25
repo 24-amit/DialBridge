@@ -1316,12 +1316,11 @@ button:focus-visible, .btn:focus-visible, a:focus-visible {
     padding: var(--space-4) var(--space-3);
 }
 
-#callScreen.video-mode.call-accepted .video-only {
+#callScreen.video-mode .video-only {
     display: flex;
 }
 
-#callScreen.video-mode:not(.call-accepted) .connected-only,
-#callScreen.video-mode:not(.call-accepted) .video-only {
+#callScreen.video-mode .audio-only {
     display: none;
 }
 

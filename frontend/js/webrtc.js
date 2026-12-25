@@ -22,6 +22,7 @@ import {
     callStartTime,
     isSpeakerOn,
     callType,
+    isMuted,
     isCameraOff,
     facingMode,
     CALL_STATE,
@@ -54,7 +55,49 @@ async function flushIceQueue(activePeer) {
     }
 }
 
-function enforceAndroidAudioRoute() {
+export async function applyVideoAudioRoute() {
+    const audio = document.getElementById("remoteAudio");
+    if (audio && typeof audio.setSinkId === "function" && audio.sinkId && audio.sinkId !== "default") {
+        audio.setSinkId("default").catch(() => {});
+    }
+
+    const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
+    if (!nativeAudio) return false;
+
+    if (typeof nativeAudio.setVideoAudioRoute === "function") {
+        try {
+            const res = await nativeAudio.setVideoAudioRoute();
+            return Boolean(res?.speaker);
+        } catch (_) {
+            // Older APK without setVideoAudioRoute; fall back below
+        }
+    }
+
+    if (typeof nativeAudio.setSpeakerphone === "function") {
+        let hasExternalHeadset = false;
+        try {
+            const devices = await navigator.mediaDevices?.enumerateDevices?.();
+            hasExternalHeadset = (devices || []).some(
+                (d) =>
+                    d &&
+                    d.kind === "audiooutput" &&
+                    /headphone|headset|earphone|earbud|airpod|bluetooth|hands-free|usb audio/i.test(d.label || "")
+            );
+        } catch (_) {
+            // Ignore
+        }
+        const useSpeaker = !hasExternalHeadset;
+        nativeAudio.setSpeakerphone({ enabled: useSpeaker }).catch(() => {});
+        return useSpeaker;
+    }
+    return false;
+}
+
+function enforceAndroidAudioRoute(isVideoCall = callType === "video") {
+    if (isVideoCall) {
+        applyVideoAudioRoute();
+        return;
+    }
     const nativeAudio = window.Capacitor?.Plugins?.DialBridgeAudio;
     if (nativeAudio && typeof nativeAudio.setSpeakerphone === "function") {
         nativeAudio.setSpeakerphone({ enabled: Boolean(isSpeakerOn) }).catch(() => {});
@@ -136,20 +179,29 @@ export async function startWebRTC(isCaller, mode = callType) {
         if (peer) cleanupCall();
         setIsRemoteSet(false);
         setIceQueue([]);
-        setIsCameraOff(false);
 
-        // Preserve user's chosen speaker preference (defaults to OFF before calling/answering)
-        const activeSpeaker = Boolean(isSpeakerOn);
-        const speakerBtn = document.getElementById("speakerBtn");
-        const speakerSvg = speakerBtn?.querySelector("svg");
-        if (speakerBtn) {
-            speakerBtn.style.background = activeSpeaker ? "#22c55e" : "";
-            speakerBtn.setAttribute("aria-pressed", activeSpeaker ? "true" : "false");
+        const livePreviewVideos = isVideoCall && localStream
+            ? localStream.getVideoTracks().filter((t) => t.readyState === "live")
+            : [];
+        const preserveCameraOff = livePreviewVideos.length > 0 && isCameraOff;
+        if (!preserveCameraOff) {
+            setIsCameraOff(false);
         }
-        if (speakerSvg) {
-            speakerSvg.style.color = activeSpeaker ? "white" : "var(--color-text-muted)";
+
+        // Preserve user's chosen speaker preference for audio calls; video calls use current output device
+        if (!isVideoCall) {
+            const activeSpeaker = Boolean(isSpeakerOn);
+            const speakerBtn = document.getElementById("speakerBtn");
+            const speakerSvg = speakerBtn?.querySelector("svg");
+            if (speakerBtn) {
+                speakerBtn.style.background = activeSpeaker ? "#22c55e" : "";
+                speakerBtn.setAttribute("aria-pressed", activeSpeaker ? "true" : "false");
+            }
+            if (speakerSvg) {
+                speakerSvg.style.color = activeSpeaker ? "white" : "var(--color-text-muted)";
+            }
         }
-        enforceAndroidAudioRoute();
+        enforceAndroidAudioRoute(isVideoCall);
 
         try {
             const pc = new RTCPeerConnection({
@@ -211,6 +263,16 @@ export async function startWebRTC(isCaller, mode = callType) {
                 return false;
             }
 
+            // Apply any pre-accept mute/camera choices made by the caller before call connected
+            stream.getAudioTracks().forEach((t) => {
+                t.enabled = !isMuted;
+            });
+            if (preserveCameraOff) {
+                livePreviewVideos.forEach((t) => {
+                    t.enabled = false;
+                });
+            }
+
             setLocalStream(stream);
 
             // Show local video preview during video calls
@@ -219,17 +281,24 @@ export async function startWebRTC(isCaller, mode = callType) {
                 if (localVideo.srcObject !== stream) {
                     localVideo.srcObject = stream;
                 }
-                localVideo.style.opacity = "1";
+                localVideo.style.opacity = preserveCameraOff ? "0.25" : "1";
                 localVideo.classList.toggle("mirror", facingMode !== "environment");
                 localVideo.play().catch(() => {});
             }
 
-            // Re-assert earpiece route AFTER getUserMedia because Chromium may switch to speaker
-            enforceAndroidAudioRoute();
+            // Re-assert audio route AFTER getUserMedia because Chromium may switch output
+            enforceAndroidAudioRoute(isVideoCall);
 
             stream.getTracks().forEach(track => {
                 pc.addTrack(track, stream);
             });
+
+            if (isMuted && socket && (currentCallUser || caller)) {
+                socket.emit("mute-state-changed", {
+                    to: currentCallUser || caller,
+                    muted: true
+                });
+            }
 
             pc.ontrack = async (event) => {
                 if (peer !== pc) return;
@@ -349,7 +418,7 @@ export async function startWebRTC(isCaller, mode = callType) {
 }
 
 export async function switchCameraTrack() {
-    if (!localStream || !peer) return facingMode;
+    if (!localStream) return facingMode;
     const nextFacing = facingMode === "user" ? "environment" : "user";
     try {
         const tempStream = await navigator.mediaDevices.getUserMedia({
@@ -359,7 +428,7 @@ export async function switchCameraTrack() {
         const newVideoTrack = tempStream.getVideoTracks()[0];
         if (!newVideoTrack) return facingMode;
 
-        const sender = peer.getSenders().find((s) => s.track && s.track.kind === "video");
+        const sender = peer?.getSenders().find((s) => s.track && s.track.kind === "video");
         if (sender) {
             await sender.replaceTrack(newVideoTrack);
         }

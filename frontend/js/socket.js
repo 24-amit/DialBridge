@@ -31,6 +31,7 @@ import {
     cleanupCall,
     handleOffer,
     handleAnswer,
+    applyVideoAudioRoute,
     startWebRTC
 } from "./webrtc.js";
 
@@ -214,7 +215,15 @@ export function setupSocketEvents() {
         if (data?.callType) {
             setCallType(data.callType);
         }
-        startRingback(isSpeakerOn);
+        if ((data?.callType || callType) === "video") {
+            applyVideoAudioRoute().then((useSpeaker) => {
+                if (CALL_STATE === "CALLING") {
+                    startRingback(Boolean(useSpeaker));
+                }
+            });
+        } else {
+            startRingback(isSpeakerOn);
+        }
         showCallScreen("Ringing...");
     });
 

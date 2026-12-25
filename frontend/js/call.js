@@ -30,6 +30,7 @@ import {
     cleanupCall,
     startWebRTC,
     startLocalVideoPreview,
+    applyVideoAudioRoute,
     switchCameraTrack
 } from "./webrtc.js";
 import { stopTimer } from "./timer.js";
@@ -90,7 +91,34 @@ function resetSpeakerDefault() {
     setRingbackSinkId("default").catch(() => {});
 }
 
-function prepareOutgoingAudio() {
+function resetPreCallControls() {
+    setIsMuted(false);
+    setIsCameraOff(false);
+    const muteBtn = document.getElementById("muteBtn");
+    const muteSvg = muteBtn?.querySelector("svg");
+    if (muteBtn) muteBtn.style.background = "";
+    if (muteSvg) muteSvg.style.color = "var(--color-text-muted)";
+    const camBtn = document.getElementById("cameraBtn");
+    const camSvg = camBtn?.querySelector("svg");
+    if (camBtn) {
+        camBtn.style.background = "";
+        camBtn.setAttribute("aria-pressed", "false");
+    }
+    if (camSvg) camSvg.style.color = "var(--color-text-muted)";
+}
+
+function prepareOutgoingAudio(mode = "audio") {
+    if (mode === "video") {
+        setIsSpeakerOn(false);
+        setRingbackSinkId("default").catch(() => {});
+        unlockAudio();
+        applyVideoAudioRoute().then((useSpeaker) => {
+            if (CALL_STATE === "CALLING" && callType === "video") {
+                startRingback(Boolean(useSpeaker));
+            }
+        });
+        return;
+    }
     resetSpeakerDefault();
     unlockAudio();
     startRingback(false);
@@ -125,7 +153,8 @@ window.makeDirectCall = (targetId, targetName = null, mode = "audio") => {
         callType: safeMode
     });
 
-    prepareOutgoingAudio();
+    resetPreCallControls();
+    prepareOutgoingAudio(safeMode);
     showCallScreen(safeMode === "video" ? "Video calling..." : "Calling...");
     if (safeMode === "video") {
         startLocalVideoPreview();
@@ -176,7 +205,8 @@ async function startDialedCall(mode = "audio") {
             callType: safeMode
         });
 
-        prepareOutgoingAudio();
+        resetPreCallControls();
+        prepareOutgoingAudio(safeMode);
         showCallScreen(safeMode === "video" ? "Video calling..." : "Calling...");
         if (safeMode === "video") {
             startLocalVideoPreview();
@@ -215,7 +245,8 @@ function startRandom(mode = "audio") {
     setCurrentCallUser(null);
     setCurrentCallUserName(null);
     setCallState("CALLING");
-    prepareOutgoingAudio();
+    resetPreCallControls();
+    prepareOutgoingAudio(safeMode);
     showCallScreen(safeMode === "video" ? "Finding random video match..." : "Finding random user...");
     if (safeMode === "video") {
         startLocalVideoPreview();
@@ -246,7 +277,13 @@ window.acceptCall = async () => {
     unlockAudio();
     stopRingtones();
     closeIncomingCallNotification();
-    resetSpeakerDefault();
+    resetPreCallControls();
+    if (activeMode === "video") {
+        setIsSpeakerOn(false);
+        applyVideoAudioRoute();
+    } else {
+        resetSpeakerDefault();
+    }
 
     document.getElementById('incoming').style.display = 'none';
     showCallScreen("Connecting...");
@@ -343,15 +380,15 @@ window.endCall = async () => {
 };
 
 window.toggleMute = () => {
-    if (CALL_STATE !== "IN_CALL" || !localStream) return;
-
-    const audioTrack = localStream.getAudioTracks()[0];
-
-    if (!audioTrack) return;
+    if (CALL_STATE === "IDLE") return;
 
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
-    audioTrack.enabled = !nextMuted;
+
+    const audioTrack = localStream?.getAudioTracks?.()[0];
+    if (audioTrack) {
+        audioTrack.enabled = !nextMuted;
+    }
 
     const muteBtn = document.getElementById("muteBtn");
     const muteSvg = muteBtn?.querySelector("svg");
@@ -363,8 +400,8 @@ window.toggleMute = () => {
         muteSvg.style.color = nextMuted ? "white" : "var(--color-text-muted)";
     }
 
-    // SEND MUTE STATE
-    if (socket && currentCallUser) {
+    // SEND MUTE STATE once call is active
+    if (CALL_STATE === "IN_CALL" && socket && currentCallUser) {
         socket.emit("mute-state-changed", {
             to: currentCallUser,
             muted: nextMuted
@@ -413,6 +450,7 @@ export function pickAudioOutputDevices(devices) {
 }
 
 window.toggleSpeaker = async () => {
+    if (callType === "video") return;
     const audio = document.getElementById("remoteAudio");
     if (!audio) return;
 
@@ -476,7 +514,7 @@ window.toggleSpeaker = async () => {
 };
 
 window.toggleCamera = () => {
-    if (CALL_STATE !== "IN_CALL" || !localStream) return;
+    if (CALL_STATE === "IDLE" || !localStream) return;
     const videoTrack = localStream.getVideoTracks()[0];
     if (!videoTrack) {
         alert("No camera available on this device");
@@ -502,7 +540,7 @@ window.toggleCamera = () => {
 };
 
 window.switchCamera = async () => {
-    if (CALL_STATE !== "IN_CALL") return;
+    if (CALL_STATE === "IDLE") return;
     await switchCameraTrack();
 };
 

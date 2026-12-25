@@ -379,6 +379,68 @@ public class DialBridgeAudioPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setVideoAudioRoute(PluginCall call) {
+        Context context = getContext();
+        AudioManager audioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+
+        if (audioManager == null) {
+            call.reject("AudioManager unavailable");
+            return;
+        }
+
+        bridge.executeOnMainThread(() -> {
+            try {
+                isCallAudioActive = true;
+                requestVoiceFocus(audioManager);
+                audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
+                if (getActivity() != null) {
+                    getActivity().setVolumeControlStream(AudioManager.STREAM_VOICE_CALL);
+                }
+
+                boolean hasHeadset = false;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    try {
+                        AudioDeviceInfo headset = null;
+                        AudioDeviceInfo speaker = null;
+                        for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
+                            int type = device.getType();
+                            if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+                                    || type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                                    || type == AudioDeviceInfo.TYPE_USB_HEADSET
+                                    || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                                    || type == AudioDeviceInfo.TYPE_BLE_HEADSET) {
+                                headset = device;
+                            } else if (type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                                speaker = device;
+                            }
+                        }
+                        if (headset != null) {
+                            hasHeadset = true;
+                            audioManager.setCommunicationDevice(headset);
+                        } else if (speaker != null) {
+                            audioManager.setCommunicationDevice(speaker);
+                        }
+                    } catch (SecurityException ignored) {
+                    }
+                } else {
+                    hasHeadset = audioManager.isWiredHeadsetOn() || audioManager.isBluetoothScoOn() || audioManager.isBluetoothA2dpOn();
+                }
+
+                try {
+                    audioManager.setSpeakerphoneOn(!hasHeadset);
+                } catch (Exception ignored) {
+                }
+
+                JSObject ret = new JSObject();
+                ret.put("speaker", !hasHeadset);
+                call.resolve(ret);
+            } catch (Exception e) {
+                call.reject("Failed to set video audio route: " + e.getMessage(), e);
+            }
+        });
+    }
+
+    @PluginMethod
     public void resetAudio(PluginCall call) {
         stopRingbackInternal();
         stopIncomingRingtoneInternal();
